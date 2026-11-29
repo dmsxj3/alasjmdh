@@ -1,155 +1,31 @@
-# AGENTS.md — 本仓库的 AI 协作入口
+# ALAS fork：开发、审查与发布
 
-> 本文件同时以 `MEMORY.md` 存在（内容完全一致）：`AGENTS.md` 供 DSH / ZCode / Codex 读取，`MEMORY.md` 供 WorkBuddy 读取。
-> 修改任一份时，**必须同步修改另一份**，保持逐字节一致。
+`dev` 先改先测；`ziyong` 只运行已验收的版本，允许落后。操作规则只写在这里；个人行为只记在 [FORK_MODS.md](FORK_MODS.md)。普通修改读相关 ID；合并上游检查目标分支的全部适用 ID。
 
----
+## 1 · 先确认操作对象与权限
 
-## 一、项目架构简述
+- 看 `git rev-parse --show-toplevel`、`git --no-optional-locks status -sb`、`git worktree list`、`git remote -v`。`origin` 的读取和推送地址都应指向 `dmsxj3/alasjmdh`；`upstream` 是 `LmeSzinc/AzurLaneAutoScript`，永不推送。
+- `workbuddy-ai/workbuddyai/AzurLaneAutoScript` 是开发克隆，主工作树保持 `dev`；`WorkBuddy/workbuddy/AzurLaneAutoScript` 是运行克隆，保持 `ziyong`。运行目录不写业务、不跑生成器、不切分支。`master` 是独立仪表盘线，不从 `dev` 整并。
+- 审查只读：看本地对象用 `git show <已核验SHA>:<路径>`；查线上头用 `git ls-remote`。不得为了读规则 checkout 文件、fetch、暂存、回写或 push。普通开发按用户指定范围改测；**合并、提交、推送、发布运行版不互相授权**。
+- 不自动 stash、clean、reset --hard、强推或强移分支。不要动实例配置、用户暂存项及私有文件：`dev_tools/gm_{capture,drive,ocr,s,scan}.py`、`dev_tools/q.py`、`启动ALAS-16384.bat`、`提交到dev.bat`。存在的按原始字节记前后哈希，不存在的不补建。只暂存点名路径。
 
-本仓库是 [AzurLaneAutoScript](https://github.com/LmeSzinc/AzurLaneAutoScript) 的 Fork（`dmsxj3/alasjmdh`），由两条改造线叠加而成：
+## 2 · 合并上游：固定两端，只在候选工作树合
 
-| 线 | 来源 | 内容 |
-|---|---|---|
-| **仪表盘** | [`Zuosizhu/Alas-with-Dashboard`](https://github.com/Zuosizhu/Alas-with-Dashboard)（本 Fork 历史里有其 212 个提交） | Oil / Coin / Gem / Pt / Cube 等资源记录与 Web 展示：`module/config/argument/dashboard.yaml`、`module/log_res/log_res.py`、`assets/gui/css/*`、`module/campaign/assets.py` 里的 `OCR_COIN_LIMIT` / `OCR_GEM` / `OCR_OIL_LIMIT` |
-| **ModHandler**（自研） | 本 Fork | 悬浮窗倍率控制：`module/mod_handler/{mod_handler,mod_overlay,mod_prefs,mod_ui}.py` + `dev_tools/mod_*.py` 10 个工具 + 配置五源里的 `ModHandler` 组 |
+1. 在开发克隆确认无未完成的 Git 操作、无跟踪文件改动/暂存项、无不明未跟踪文件。根据授权选 **TARGET=dev**（默认）或 **TARGET=master**。先留住开发根路径 `DEVROOT=$(git rev-parse --show-toplevel)`、`PY="$DEVROOT/toolkit/python.exe"`；以下变量和命令使用 Git Bash，跨终端需重设并复核。
+2. `git fetch origin && git fetch upstream`，失败即停。取 `F=$(git rev-parse "refs/remotes/origin/$TARGET")`、`U=$(git rev-parse refs/remotes/upstream/master)`；线上 `ls-remote` 必须对应这两个 SHA。操作 `dev` 时本地 `dev` 必须等于 `F`；操作 `master` 不要求创建或切到本地 `master`，规则从开发线读取，不复制进 master。
+3. `B=$(git merge-base --all "$F" "$U")` 必须恰好一个 SHA；`B=U` 表示无新上游，直接报告。分别看 `git diff --name-status -M "$B" "$F"` 和 `git diff --name-status -M "$B" "$U"`，重命名看两端。把 fork 差异逐项对应保护 ID，并查上游是否搬走调用方；未知本地行为先问，不能默认取上游。
+4. 选未用过的 `BACKUP`、`CAND` 分支名与新目录 `WT`。`git branch "$BACKUP" "$F" && git worktree add -b "$CAND" "$WT" "$F"`。进入候选根目录，确认 HEAD=`F`、状态干净后，执行 `git merge --no-ff --no-commit "$U"`。只在这里解决冲突；非冲突错误即停。
+5. 用 `git ls-files -u` 查冲突；`git show :1:<路径>` / `:2:<路径>` / `:3:<路径>` 分别读共同版本、fork、上游（删除侧可能没有条目）。混合文件逐符号合两侧意图。保护行为被删、改名、改签名、改调度顺序，二进制双方都改，或须舍弃任一侧行为：**停并报 ID、路径、双方意图和待决定事项**。不整批选边，不因上游没有而删除。零文本冲突也要验行为。
 
-**分支约定**（origin = `dmsxj3/alasjmdh`）：
+## 3 · 验的是候选内容，不是旧 HEAD
 
-| 分支 | 内容 | 同步方式 |
-|---|---|---|
-| `dev` | 仪表盘 + ModHandler + 上游同步（**主开发线**，也是**经验库的规范分支**） | 所有合并进这里 |
-| `ziyong` | 内容**必须等于 dev** | 只做快进：`git push origin dev:ziyong`，**不要 merge** |
-| `master` | 仪表盘 + 上游，**不含 ModHandler** | 本地平时不存在；需要时 `git switch -c master origin/master`，用完 `git branch -d master`。**同步必须用 `git worktree`，不要切主工作区 HEAD** |
+- **先审差异：** `git ls-files -u` 须为空；读 `git diff --cached -M "$F"` 和 `git diff --cached -M "$U"`（合入了什么、还保住了什么），再看未暂存差异。`git diff --cached --check` 须成功。只审本次范围，不夹带重排、清理或默认值调整。
+- **配置：** 从候选根运行 `"$PY" -m module.config.config_updater`，判断进程退出码及 `update_file:` 收尾。首次差异按定义、活动表和旧译文逐项审；不能把意外输出一把暂存。确认并逐路径暂存预期输出后再跑；`git diff --exit-code` 且 `git ls-files --others --exclude-standard` 为空才算复跑无变化。还须跑清单末尾的配置/资产快检（两线通用），并核 CFG 的基线差异；`master` 也不能免。
+- **资产/业务：** 按清单验 OCR、资源写回及任务切换；仅 `dev` 再跑 `"$PY" dev_tools/mod_handler_test.py`，所有子套件退出 0，并核真实调度接线和回落。改动的 `.py` 用项目 Python `compile()`、`.json` 用 `json.load()` 检查。上游批次涉及的测试用兼容环境运行，报告 skip/缺依赖；不连接真实实例补测。纯文档改动无需运行无关业务测试。
+- **锁定验收结果：** 要求未合并条目、未暂存差异、意外未跟踪文件都为空；记录 `T=$(git write-tree)`（仅候选，不是只读审查命令）。报告 `F/U/T`、冲突与受保护 ID 的证据；失败或必要项未验证不放行。候选内容再变就重审受影响项并重新记录 `T`。
 
-> ⚠️ **本仓库没有 `main` 分支。** GitHub 默认分支是 `master`（`origin/HEAD -> origin/master`）；但**开发主线和经验库来源是 `dev`**。
+## 4 · 提交、推送与运行版分开放行
 
-**魔改面**：`git diff --name-only upstream/master dev` 当前输出 **54 个文件** —— 这就是本 Fork 相对上游的全部改动。其余文件可直接跟随上游。
-
----
-
-## 二、任务路由（**强制**）
-
-收到下列指令时，**必须先读取对应的 Skill 文件再动手**，不得凭记忆直接操作：
-
-| 用户指令（同义表述均适用） | 必须先读取 |
-|---|---|
-| 「合并上游」「同步 Lme 更新」「合到 dev」「上游又更新了」「拉一下上游」 | **`.agents/skills/upstream-merger/SKILL.md`** |
-| 「审查 dev 分支」「Code Review」「看看这次合并有没有问题」「检查有没有破坏本地魔改」「复核一下」 | **`.agents/skills/dev-reviewer/SKILL.md`** |
-
-Skill 里定义了分阶段工作流（**从 GitHub 同步经验** → 分级处理 → 验证 → 写交接单 → 回写经验 → **推送回 GitHub**），**每一阶段都是必做项，不允许跳步**。
-
----
-
-## 三、动态记忆账本
-
-所有跨会话知识都落在 `.agents/memory/`，**它不是文档，是必须读写的工作账本**：
-
-| 文件 | 作用 | 谁写 | 谁读 |
-|---|---|---|---|
-| `.agents/memory/fork-override-map.md` | 魔改保护清单：核心保护区 / 高危耦合区 / 纯上游区 + **GitHub 远端架构** | 合并 Agent、审查 Agent | 两者都读 |
-| `.agents/memory/conflict-ledger.md` | 历史冲突判例库（按"文件 → 原因 → 解决范式"记录） | 合并 Agent | 合并 Agent |
-| `.agents/memory/dev-audit-rules.md` | dev 分支审查红线（9 条，含检测命令与基线数字） | 审查 Agent | 审查 Agent |
-| `.agents/memory/latest-sync-context.md` | 双 Agent 实时交接单（最近一次同步的上游接口变化 + 重点提示 + 远端状态） | 合并 Agent | 审查 Agent |
-
-**规范源 = `origin/dev`**。`master` / `ziyong` 上的副本一律以 `origin/dev` 为准。
-
----
-
-## 四、GitHub 远端实时同步（**铁律**）
-
-因为这个项目托管在 GitHub 上，多个软件（WorkBuddy / DSH / ZCode / Codex）会在不同分支上读写同一套经验库。**经验不能只停留在本地**，必须形成闭环：
-
-```
-① 从 GitHub origin 拉取最新经验  →  ② 执行任务  →  ③ 修改经验后自动 push 回 GitHub
-```
-
-### 4.1 任务开始前（**第一件事**）
-
-```bash
-git -c http.version=HTTP/1.1 fetch origin --prune
-git checkout origin/dev -- .agents/ AGENTS.md MEMORY.md
-```
-
-- 目的：确保读到的是 **GitHub 上最新**的经验，而不是本地可能过期的副本
-- **不切分支**也能读 —— 在 `dev` / `master` / `ziyong` / 临时 worktree 里都通用
-- 该命令会**覆盖本地未提交的同名改动**；若手上有未推送的账本修改，先 `git stash` 或 commit
-- 首次执行时远端可能还没有 `.agents/`，报 `pathspec ... did not match` 属正常
-- `fetch` 失败时**必须明确告知用户"经验库未能从 GitHub 同步"**，不得静默继续
-
-### 4.2 任务结束后（**汇报之前的最后一件事**）
-
-```bash
-git add .agents/ AGENTS.md MEMORY.md
-git commit -m "chore(agent-memory): sync latest merge/review experience"
-git -c http.version=HTTP/1.1 push origin HEAD
-```
-
-- **必须用精确路径 `git add .agents/ AGENTS.md MEMORY.md`**，禁止 `git add -A` / `git add .` —— 仓库里有 **8 个用户明确要求不提交的未跟踪文件**（`dev_tools/gm_{capture,drive,ocr,s,scan}.py`、`dev_tools/q.py`、`启动ALAS-16384.bat`、`提交到dev.bat`）
-- `git push origin HEAD` 推当前分支；若当前不在 `dev`，显式写 `git push origin HEAD:dev`
-- 若代码提交（合并）还没推，**先推代码再推账本**
-- 推送失败（网络）**不要静默吞掉**，必须告知用户并给出重试命令
-
----
-
-## 五、强制回写规则（**不可协商**）
-
-> **任何合并与审查任务，在向用户汇报结果之前，必须增量更新 `.agents/memory/` 下对应的账本，并推送到 GitHub。**
-
-具体触发条件：
-
-| 场景 | 必须写入 |
-|---|---|
-| 合并时遇到新的冲突模式（新文件 / 新类型如 modify/delete） | `conflict-ledger.md` 追加判例 |
-| 新增了本地魔改文件，或保护区职责变化 | `fork-override-map.md` 更新分区 + 核对魔改面文件数 |
-| 合并验证通过 | `latest-sync-context.md` **覆盖更新**（含上游关键接口变化） |
-| 审查发现新的典型错误模式 | `dev-audit-rules.md` 追加红线 |
-| 发现某条红线会误报 | 在对应红线里补"例外情况" |
-
-**回写质量要求**：
-
-- 必须具体到**真实文件路径 / 模块名 / 函数名 / 配置项**，并附**可执行的检测命令**
-- 追加到各文件的「追加区」，**不要覆盖历史条目**
-- 禁止"注意兼容性""小心冲突"这类空话
-
-**汇报时必须说明三件事**：① 回写了哪个账本文件（或"本次无需回写"）② 经验提交的 SHA ③ 推送到了哪个远端分支。
-
----
-
-## 六、GitHub 远端与推送纪律
-
-| remote | URL | 用途 |
-|---|---|---|
-| `origin` | `https://github.com/dmsxj3/alasjmdh` | 我的 Fork，唯一推送目标 |
-| `upstream` | `https://github.com/LmeSzinc/AzurLaneAutoScript` | 上游，只 fetch 不 push |
-
-| 纪律 | 说明 |
-|---|---|
-| **pack 传输不稳** | 所有 `fetch` / `push` 必须加 `-c http.version=HTTP/1.1`，失败重试 2–3 次 |
-| **只做 fast-forward** | `--dry-run` 输出**带 `+` 前缀 = 强推**，出现即中止排查。从未对本仓库强推过 |
-| **`ziyong` 只快进** | `git branch -f ziyong dev && git push origin dev:ziyong` |
-| **`master` 只走 worktree** | 绝不切主工作区 HEAD（否则 GUI 更新器误报并锁死） |
-| **不提 PR** | 本 Fork 历史 PR 数 = **0**，所有改动直接 push 分支 |
-| **没有 GitHub Actions** | `.github/workflows/` 不存在 → 推送不触发 CI，**所有验证必须推送前本地做完** |
-| **代理** | 本仓库未配 git 代理，直连可用；`config/deploy.yaml` 里的 `GitProxy` 只作用于 ALAS 自己的更新器 |
-
----
-
-## 七、本机环境速查
-
-| 项 | 值 |
-|---|---|
-| 主开发克隆 | `C:\Users\zzz\workbuddy-ai\workbuddyai\AzurLaneAutoScript`（`dev`，WebuiPort **22277**，模拟器 `127.0.0.1:16384`，实例 `config/71测试.json`） |
-| 实际跑 ALAS 的克隆 | `C:\Users\zzz\WorkBuddy\workbuddy\AzurLaneAutoScript`（`ziyong`，WebuiPort **22267**，模拟器 `127.0.0.1:16416`，实例 `config/自用.json`，`AutoUpdate: true`） |
-| 仓库自带 python | `toolkit/python.exe`（3.7.6，含 yaml）—— 跑配置生成器/脚本用它 |
-| 仓库自带 git | `toolkit/Git/mingw64/bin/git.exe`（2.28.0，merge 策略显示 `recursive`；系统 git 2.55 显示 `ort`） |
-| `gh` CLI | 已安装 v2.100.0，认证为 `dmsxj3`（scope: repo / workflow / gist / read:org） |
-| 不提交的 8 个文件 | `dev_tools/gm_{capture,drive,ocr,s,scan}.py`、`dev_tools/q.py`、`启动ALAS-16384.bat`、`提交到dev.bat`（后两个是 **GBK 编码**）。合并前后必须核对哈希 |
-
----
-
-## 八、三条最容易踩的坑（摘要）
-
-1. **`module/config/config_updater.py` 的 `min_depth=1`** —— 少了它，跑一次生成器就清空整组 Dashboard 配置。
-2. **GUI 更新器会误报并锁死** —— `config/deploy.yaml` 是 `Branch: dev`，只要 HEAD 短暂离开 dev（哪怕几十秒），5 分钟一次的检查撞上就报"有新版可用"，且报过之后不会自愈。**所以 master 同步必须用 worktree。**
-3. **`module/campaign/assets.py` 是头号冲突热点** —— 上游改 en/jp/tw 路径会撞上 Zuosizhu 的三个 Button，必须逐变量判定，详见 `conflict-ledger.md` C-001。
+- **提交：** 获准后在候选提交，记 `C=$(git rev-parse HEAD)`；核 `git rev-parse "$C^{tree}"` 等于 `T`，第一、二父依次是 `F`、`U`。不符即停。对 `dev`，回开发主工作树复核当前分支是 `dev`、HEAD=`F` 且无新的跟踪改动，才 `git merge --ff-only "$C"`；不要对 `master` 在主工作树执行这一步。
+- **推开发线：** 获准推对应 `TARGET` 后，重核线上旧头仍为 `F`、`C` 是已验提交。普通 `git push origin "$C:refs/heads/$TARGET"`，拒绝即停；用 `git ls-remote origin "refs/heads/$TARGET"` 核对结果。不推其他分支。
+- **发运行版：** 只有明确授权发布 `ziyong` 后，才 `git fetch origin`，核 `origin/dev=C` 且 `git merge-base --is-ancestor origin/ziyong "$C"` 成功，再普通 `git push origin "$C:refs/heads/ziyong"` 并核远端头。运行克隆可能自动更新，推送本身就是发布；不替用户重启。需手动落到运行克隆时，先确认实例已停、分支 `ziyong`、工作树干净，再 fetch 并核 `origin/ziyong=C`、旧 HEAD 是 `C` 的祖先，最后 `git merge --ff-only "$C"`；已是 `C` 则不操作，任何分叉都停。
