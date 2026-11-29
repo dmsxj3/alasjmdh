@@ -131,6 +131,7 @@ NO_CHANGE_TASKS = [
     'general',
     'event_general',
     'opsi_general',
+    'island_general',
     'alas',
     'game_manager',
     # 本功能自己的配置页（工具页里的一个任务，不参与战斗）
@@ -158,6 +159,7 @@ NO_CHANGE_TASKS = [
     'event_story',
     'island_production',
     'island_order',
+    'island_transport',
     'island_freebie',
     'island_collect',
     'island_season_task',
