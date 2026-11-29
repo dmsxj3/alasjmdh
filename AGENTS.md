@@ -6,6 +6,14 @@
 
 - 看 `git rev-parse --show-toplevel`、`git --no-optional-locks status -sb`、`git worktree list`、`git remote -v`。`origin` 的读取和推送地址都应指向 `dmsxj3/alasjmdh`；`upstream` 是 `LmeSzinc/AzurLaneAutoScript`，永不推送。
 - `workbuddy-ai/workbuddyai/AzurLaneAutoScript` 是开发克隆，主工作树保持 `dev`；`WorkBuddy/workbuddy/AzurLaneAutoScript` 是运行克隆，保持 `ziyong`。运行目录不写业务、不跑生成器、不切分支。`master` 是独立仪表盘线，不从 `dev` 整并。
+- 两套克隆的固定参数（**跑错实例就会动到正在挂机的号**，操作前对照）：
+
+  | 克隆 | 分支 | WebuiPort | 模拟器 Serial | 实例文件 |
+  |---|---|---|---|---|
+  | 开发 `workbuddy-ai/workbuddyai/AzurLaneAutoScript` | `dev` | 22277 | `127.0.0.1:16384` | `config/71测试.json` |
+  | 运行 `WorkBuddy/workbuddy/AzurLaneAutoScript` | `ziyong` | 22267 | `127.0.0.1:16416` | `config/自用.json` |
+
+- 两套克隆的 `config/deploy.yaml` 都是 `AutoUpdate: true`（开发线跟踪 `Branch: dev`，运行线跟踪 `Branch: ziyong`）。GUI 每 5 分钟比对 HEAD 与所跟踪分支：**HEAD 一旦短暂离开该分支就会报「有新版可用」，且报过之后锁死不自愈**（需重启 GUI）。所以切分支、同步 `master` 一律在候选工作树做，不在主工作树动 HEAD。
 - 审查只读：看本地对象用 `git show <已核验SHA>:<路径>`；查线上头用 `git ls-remote`。不得为了读规则 checkout 文件、fetch、暂存、回写或 push。普通开发按用户指定范围改测；**合并、提交、推送、发布运行版不互相授权**。
 - 不自动 stash、clean、reset --hard、强推或强移分支。不要动实例配置、用户暂存项及私有文件：`dev_tools/gm_{capture,drive,ocr,s,scan}.py`、`dev_tools/q.py`、`启动ALAS-16384.bat`、`提交到dev.bat`。存在的按原始字节记前后哈希，不存在的不补建。只暂存点名路径。
 
@@ -19,9 +27,10 @@
 
 ## 3 · 验的是候选内容，不是旧 HEAD
 
-- **先审差异：** `git ls-files -u` 须为空；读 `git diff --cached -M "$F"` 和 `git diff --cached -M "$U"`（合入了什么、还保住了什么），再看未暂存差异。`git diff --cached --check` 须成功。只审本次范围，不夹带重排、清理或默认值调整。
+- **先审差异：** `git ls-files -u` 须为空；读 `git diff --cached -M "$F"` 和 `git diff --cached -M "$U"`（合入了什么、还保住了什么），再看未暂存差异。`git diff --cached --check` 须成功（仅上游原有尾随空白可记为例外，不改上游文件，否则每次合并都要再解一次冲突）。只审本次范围，不夹带重排、清理或默认值调整。
 - **配置：** 从候选根运行 `"$PY" -m module.config.config_updater`，判断进程退出码及 `update_file:` 收尾。首次差异按定义、活动表和旧译文逐项审；不能把意外输出一把暂存。确认并逐路径暂存预期输出后再跑；`git diff --exit-code` 且 `git ls-files --others --exclude-standard` 为空才算复跑无变化。还须跑清单末尾的配置/资产快检（两线通用），并核 CFG 的基线差异；`master` 也不能免。
 - **资产/业务：** 按清单验 OCR、资源写回及任务切换；仅 `dev` 再跑 `"$PY" dev_tools/mod_handler_test.py`，所有子套件退出 0，并核真实调度接线和回落。改动的 `.py` 用项目 Python `compile()`、`.json` 用 `json.load()` 检查。上游批次涉及的测试用兼容环境运行，报告 skip/缺依赖；不连接真实实例补测。纯文档改动无需运行无关业务测试。
+- **格式约束（本仓库特有，违反即返工）：** `启动ALAS-16384.bat`、`提交到dev.bat` 是 **GBK**，用 UTF-8 读写会乱码；`module/**/assets.py` 是一行一个 `Button`/`Template` 的超长单行，只做定点增删，**不重排不换行**（否则整文件变全量 diff）；生成物（`module/config/argument/args.json`、`module/config/config_generated.py`、`config/template.json`、四语 `module/config/i18n/*.json`）只能由生成器产出，不手改。
 - **锁定验收结果：** 要求未合并条目、未暂存差异、意外未跟踪文件都为空；记录 `T=$(git write-tree)`（仅候选，不是只读审查命令）。报告 `F/U/T`、冲突与受保护 ID 的证据；失败或必要项未验证不放行。候选内容再变就重审受影响项并重新记录 `T`。
 
 ## 4 · 提交、推送与运行版分开放行
