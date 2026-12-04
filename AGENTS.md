@@ -1,6 +1,6 @@
 # ALAS fork：开发、审查与发布
 
-`dev` 先改先测；`ziyong` 只运行已验收的版本，允许落后。操作规则只写在这里；个人行为只记在 [FORK_MODS.md](FORK_MODS.md)。普通修改读相关 ID；合并上游检查目标分支的全部适用 ID。
+`dev` 先改先测；`ziyong` 只运行已验收的版本，允许落后。操作规则只写在这里；个人行为只记在 [FORK_MODS.md](FORK_MODS.md)；实证避坑记在 [LESSONS.md](LESSONS.md)。普通修改读相关 ID；合并上游检查目标分支的全部适用 ID。
 
 ## 1 · 先确认操作对象与权限
 
@@ -38,3 +38,8 @@
 - **提交：** 获准后在候选提交，记 `C=$(git rev-parse HEAD)`；核 `git rev-parse "$C^{tree}"` 等于 `T`，第一、二父依次是 `F`、`U`。不符即停。对 `dev`，回开发主工作树复核当前分支是 `dev`、HEAD=`F` 且无新的跟踪改动，才 `git merge --ff-only "$C"`；不要对 `master` 在主工作树执行这一步。
 - **推开发线：** 获准推对应 `TARGET` 后，重核线上旧头仍为 `F`、`C` 是已验提交。普通 `git push origin "$C:refs/heads/$TARGET"`，拒绝即停；用 `git ls-remote origin "refs/heads/$TARGET"` 核对结果。不推其他分支。
 - **发运行版：** 只有明确授权发布 `ziyong` 后，才 `git fetch origin`，核 `origin/dev=C` 且 `git merge-base --is-ancestor origin/ziyong "$C"` 成功，再普通 `git push origin "$C:refs/heads/ziyong"` 并核远端头。运行克隆可能自动更新，推送本身就是发布；不替用户重启。需手动落到运行克隆时，先确认实例已停、分支 `ziyong`、工作树干净，再 fetch 并核 `origin/ziyong=C`、旧 HEAD 是 `C` 的祖先，最后 `git merge --ff-only "$C"`；已是 `C` 则不操作，任何分叉都停。
+
+## 5 · 经验教训实时记录
+
+- **发现即记，但合并窗口先记账后落盘：** 遇到真实工具链限制、脚本反直觉细节或规范盲区并核实根因后，按「现象 / 根因 / 正确做法」精简记入开发克隆主工作树的 [LESSONS.md](LESSONS.md)（仅留 `dev` 与 `ziyong`，不带进 `master`）。平时开发/排障当场写；**一旦进入 §2～§4 的合并窗口（`dev` 到主工作树完成 `ff-only` 及当轮获准推送为止，`master` 到候选提交 `C` 及当轮获准推送 `origin/master` 完成为止），候选树和主工作树里的 `AGENTS.md`、`FORK_MODS.md`、`LESSONS.md` 一律不动**（避免破坏候选 `T` 或因主树出现已跟踪改动而卡死 §4 前检），先在汇报/仓库外草稿记要点，合并收尾后再另起独立 `Docs:` 提交统一补齐到 `dev`。
+- **分工、销账与只读边界：** 通用硬红线进 `AGENTS.md`，个人魔改锚点进 `FORK_MODS.md`，可复用避坑进 `LESSONS.md`，互不重复抄写。已被提炼进前两份文档、或因环境/代码变更失效的条目立即删除，同主题超过 3 条时合并。仅在有写入授权的任务中直接改写文档；纯只读审查任务不改动工作树，只在回复中建议补充。

@@ -1,0 +1,48 @@
+# Fork 实证经验与避坑记录
+
+> 仅留在 `dev`（及经批准发布的 `ziyong`），**不带进 `master`**；合并窗口内不动本文件，待当轮合并收尾后再在 `dev` 独立提交。
+> 只记跨任务可复用的真实踩坑（**现象 / 根因 / 正确做法**），不写流水账；通用红线提炼进 [AGENTS.md](AGENTS.md)，个人魔改行为记入 [FORK_MODS.md](FORK_MODS.md)。
+> **销账规则**：已被提炼进规范正文或与当前代码/环境不符的条目立即删除；同一主题超过 3 条时合并。
+
+---
+
+## 环境与工具链
+
+### Windows PowerShell 调用 `toolkit\Git\bin\bash.exe -c` 的引号与中文路径陷阱
+- **现象**：在 PowerShell 5.1 中把带空格的双引号（如 `echo "=== CHECK ==="`）或中文文件名（如 `启动ALAS-16384.bat`、`config/71测试.json`）直接内联传给 `bash.exe -c '...'` 时，原生参数解析会拆断引号导致输出截断或乱码。
+- **根因**：PowerShell 向外部原生程序传递含内层双引号的字符串参数时不会按 POSIX shell 规则保留转义，且跨进程命令行编码易受控制台代码页影响。
+- **正确做法**：不先套一层 shell——系统 `PATH` 可用时直接调 `git`，否则优先直接调 `toolkit\Git\cmd\git.exe` 与 `toolkit\python.exe`；确需多行 Bash 脚本或中文路径处理时，将 `.sh` 写到**仓库工作树之外**的系统临时目录（如 `$TEMP`、`/tmp` 或会话 scratch 目录）执行并用完删除，**严禁在仓库内留下未跟踪临时脚本**（避免违反 `AGENTS.md` §2 前置干净检查）。
+
+### `toolkit\python.exe`（3.7.6）默认无 `pytest`，且仓库无 `collection/` 截图
+- **现象**：上游新增/修改的 `tests/`（如 `tests/island/*`、`tests/island_handler/*`、`tests/os_shop/test_port_shop_screenshots.py`）运行 `python -m pytest` 报 `No module named pytest`；带 `@image(...)` 装饰器的测试依赖 `collection/` 下的真实游戏截图（被 `.gitignore` 忽略，仓库不附带）。
+- **根因**：项目内置 Python 3.7.6 未预装 `pytest`，而系统较新的 Python（如 3.14）缺少 `numpy`/`opencv-python`/`Pillow`/`PyYAML` 等 ALAS 运行依赖。
+- **正确做法**：语法可用 `toolkit\python.exe` 的 `compile()` 与 `json.load()` 校验，无 `pytest` 依赖的独立测试（如 `tests/base/test_decorator.py`）可直接导入函数运行；如需跑纯逻辑 `pytest` 套件，必须先请用户拍板是否允许安装，且若用 `pip --target` 装到临时隔离目录（不污染 `toolkit\`），必须钉版本 **`pytest<8`**（`7.4.x` 是最后支持 Python 3.7 的版本，`pytest>=8.0` 要求 Python `>=3.8`），绝不把缺失 `collection/` 的截图测试当成已通过。
+
+---
+
+## 配置、UI 与验收测试
+
+### `GeneratedConfig` 仪表盘字段名不是 `Dashboard_*`
+- **现象**：`module/config/argument/args.json` 和 `config/template.json` 中仪表盘字段在顶层 `Dashboard.<组>.Value`，按此拼接去查 `GeneratedConfig.Dashboard_Oil_Value` 会失败。
+- **根因**：[module/config/config_updater.py](module/config/config_updater.py) 的 `generate_code()` 是遍历 `argument.yaml` 的分组名扁平生成的。
+- **正确做法**：核对 [module/config/config_generated.py](module/config/config_generated.py) 时应检查 `<Group>_Value`、`<Group>_Color`、`<Group>_Record`（例如 `Oil_Value`）。
+
+### `Button.file` 与 `Button.raw_file` 的区服映射差异
+- **现象**：验收 [module/campaign/assets.py](module/campaign/assets.py) 四服图片路径时，访问 `OCR_COIN_LIMIT.file['cn']` 会触发 `TypeError: string indices must be integers`。
+- **根因**：[module/base/button.py](module/base/button.py) 中 `Button.file` 是按当前 `server` 解析后的单条路径字符串，四服字典存在 `Button.raw_file` 中。
+- **正确做法**：校验多服映射请读取 `btn.raw_file[server]`。
+
+### 导入 `module.*` 会修改工作目录并在 `log/` 落日志文件
+- **现象**：离线校验脚本一旦 `import module.*`，哪怕只读资产定义，也会在仓库 `log/` 下新增当日日志文件（如 `python -` 时会生成 `log/2026-12-04_-.txt`，`python -c` 时为 `log/2026-12-04_-c.txt`）并打印 `START` 横幅。
+- **根因**：[module/logger.py](module/logger.py) 模块顶层会执行 `os.chdir(...)` 切换到仓库根目录，且当且仅当 `sys.modules` 里已有 `'pytest'` 时才跳过 `logger.set_file_logger()`；Python 的 `-B` 选项只禁用 `__pycache__`，不能阻止日志写盘。
+- **正确做法**：离线脚本启动时加 `-B` 避免生成 `.pyc`，并尽量避免无意中引入 `module.logger`；若必须导入且不想写 `./log/`，可在导入前显式在进程内注入 `sys.modules.setdefault('pytest', None)`（或在测试结束后确认/清理新增测试日志）。
+
+### `alas.css` 与 `app.py` 的 `--dashboard-help--` 选择器写法
+- **现象**：[module/webui/app.py](module/webui/app.py) 中存在三连字符 `style="---dashboard-help--"`，而 [assets/gui/css/alas.css](assets/gui/css/alas.css) 与主题 CSS 中写的是 `*[style*="--dashboard-help--"]`（两连字符）。
+- **根因**：CSS 属性子串选择器 `*=` 会匹配包含 `--dashboard-help--` 的任意字符串，因此三连字符写法实际命中该规则。
+- **正确做法**：核查 `UI` 项时以实际 CSS 规则 `--dashboard-help--`、`--dashboard-limit--`、`--dashboard-value--`、`--dashboard-total--` 和 `#pywebio-scope-dashboard` 为准，勿顺手重改现有样式字符串以免制造无关 diff。
+
+### 离线测试 `refresh_mod_handler_state` 不可用 `SimpleNamespace` 充当实例
+- **现象**：[module/webui/app.py](module/webui/app.py) 的 `refresh_mod_handler_state` 会对 `self.__class__` 设置 `_mod_state_cache`；若离线测试传入 `types.SimpleNamespace()`，会因内置类型禁止动态设属性而抛出 `TypeError` 并被吞成 `icon_unknown`。
+- **根因**：`SimpleNamespace` 是 C 实现的内置类型，不支持对其类本身 `setattr(SimpleNamespace, ...)`。
+- **正确做法**：做 `MOD-CFG` 离线桩测试时应自定义 Python 类（如 `class DummyGui: ...`）并在每次断言前重置 `_mod_state_cache`，同时覆盖正常/离线/未配置分支，防止异常掩盖真实逻辑。
