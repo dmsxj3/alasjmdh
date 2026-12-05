@@ -559,7 +559,7 @@ class GeneratedConfig:
     OpsiDaemon_SelectEnemy = True
 
     # Group `EventStory`
-    EventStory_SkipBattle = False  # True, False
+    EventStory_SkipBattle = True  # True, False
 
     # Group `IslandProductionPlanner`
     IslandProductionPlanner_RescanIslandTechnology = False

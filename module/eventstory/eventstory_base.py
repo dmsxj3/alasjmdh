@@ -188,6 +188,8 @@ class EventStoryBase(CampaignUI, Combat, LoginHandler):
         """
         Stories are not considered finished if game killed during battle
         """
+        if not self.config.EventStory_SkipBattle:
+            return False
         if self.config.Campaign_Event in [
             'event_20260908_cn',
         ]:

@@ -459,11 +459,3 @@ IslandTransport:
     ServerUpdate: 03:00, 18:00
 
 # ==================== Tool ====================
-
-EventStory:
-  EventStory:
-    SkipBattle:
-      type: lock
-      value: true
-      option: [ true, ]
-      option_bold: [ true, ]

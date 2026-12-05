@@ -928,7 +928,7 @@ OpsiDaemon:
 EventStory:
   SkipBattle:
     type: checkbox
-    value: false
+    value: true
     option: [ true, false ]
 IslandProductionPlanner:
   RescanIslandTechnology: false

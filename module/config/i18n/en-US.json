@@ -3151,7 +3151,7 @@
     },
     "SkipBattle": {
       "name": "Kill game to skip battles",
-      "help": "",
+      "help": "Restart the game during story battles to skip them; disable if your client auto-skips battles",
       "True": "Enabled",
       "False": "False"
     }

@@ -10239,13 +10239,11 @@
   "EventStory": {
     "EventStory": {
       "SkipBattle": {
-        "type": "lock",
+        "type": "checkbox",
         "value": true,
         "option": [
-          true
-        ],
-        "option_bold": [
-          true
+          true,
+          false
         ]
       }
     },
