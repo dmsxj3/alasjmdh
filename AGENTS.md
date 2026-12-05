@@ -30,17 +30,17 @@
 
 - **先审差异：** `git ls-files -u` 须为空；读 `git diff --cached -M "$F"` 和 `git diff --cached -M "$U"`（合入了什么、还保住了什么），再看未暂存差异。`git diff --cached --check` 须成功（仅上游原有尾随空白可记为例外，不改上游文件，否则每次合并都要再解一次冲突）。只审本次范围，不夹带重排、清理或默认值调整。
 - **配置：** 从候选根运行 `"$PY" -m module.config.config_updater`，判断进程退出码及 `update_file:` 收尾。首次差异按定义、活动表和旧译文逐项审；不能把意外输出一把暂存。确认并逐路径暂存预期输出后再跑；`git diff --exit-code` 且 `git ls-files --others --exclude-standard` 为空才算复跑无变化。还须跑清单末尾的配置/资产快检（两线通用），并核 CFG 的基线差异；`master` 也不能免。
-- **资产/业务：** 按清单验 OCR、资源写回及任务切换；仅 `dev` 再跑 `"$PY" dev_tools/mod_handler_test.py`，所有子套件退出 0，并核真实调度接线和回落。改动的 `.py` 用项目 Python `compile()`、`.json` 用 `json.load()` 检查。上游批次涉及的测试用兼容环境运行，报告 skip/缺依赖；不连接真实实例补测。纯文档改动无需运行无关业务测试。
+- **资产/业务：** 按清单验 OCR、资源写回及任务切换；仅 `dev` 再跑 `"$PY" dev_tools/mod_handler_test.py`，所有子套件退出 0，并核真实调度接线和回落。改动的 `.py` 用项目 Python `compile()`、`.json` 用 `json.load()` 检查。上游批次涉及的测试用兼容环境运行，报告 skip/缺依赖；不连接真实实例补测。
 - **格式约束（本仓库特有，违反即返工）：** `启动ALAS-16384.bat`、`提交到dev.bat` 是 **GBK**，用 UTF-8 读写会乱码；`module/**/assets.py` 是一行一个 `Button`/`Template` 的超长单行，只做定点增删，**不重排不换行**（否则整文件变全量 diff）；生成物（`module/config/argument/args.json`、`module/config/config_generated.py`、`config/template.json`、四语 `module/config/i18n/*.json`）只能由生成器产出，不手改。
 - **必跑阻塞与环境限制分层：**
-  - **必跑且阻塞：** §3 列出的离线项（`git diff --cached --check`、`config_updater` 复跑无差异、清单末尾配置/资产快检、改动文件 `compile()`/`json.load()`、`FORK_MODS.md` 全部适用保护 ID 的**代码级核验**：符号、调用链、资产路径与生成物一致性，以及仅 `dev` 的 `dev_tools/mod_handler_test.py`）任一项失败、漏跑，或存在需人工裁决的冲突/取舍：停并报 `F/U/T` 与阻塞详情，**不提交不推送**。禁止用一条线的验收结果替代另一条。
+  - **必跑且阻塞：** 上游合并或代码/配置改动须跑完适用离线项（`git diff --cached --check`、`config_updater` 复跑无差异、清单末尾配置/资产快检、改动文件 `compile()`/`json.load()`、`FORK_MODS.md` 适用保护 ID 的**代码级核验**：符号、调用链、资产路径与生成物一致性，以及仅 `dev` 的 `dev_tools/mod_handler_test.py`；局部普通修改跑相关 ID 与受影响离线项）；任一项失败、漏跑，或存在需人工裁决的冲突/取舍：停并报 `F/U/T` 与阻塞详情，**不提交不推送**。禁止用一条线的验收结果替代另一条。**纯文档改动豁免：** 仅改说明类 `*.md`（不含 `campaign/Readme.md`、`module/island/README.md` 等生成器输入文档）时，豁免 `config_updater`、配置/资产快检与 `mod_handler_test.py`，仅需审差异、`git diff --cached --check` 与文档内链接/路径存在性校验。
   - **环境限制可跳过：** 缺 `pytest`、无 `collection/` 截图、不连真机/GUI 画面不阻塞 `dev` / `master`；但跳过项须按「**跳过项 / 原因 / 本批风险 / 建议补测**」逐条列出清单（实机画面/UI/OCR 实测跳过须标为**「未验证风险项」**），不得只写一句“受环境限制”。
 - **锁定验收结果：** 要求未合并条目、未暂存差异、意外未跟踪文件都为空；各自记录 `T=$(git write-tree)`（仅候选，不是只读审查命令）。候选内容再变就重审受影响项并重新记录 `T`。
 
 ## 4 · 提交、推送与运行版发布
 
 - **提交与同步本地（`dev` / `master` 两线独立放行）：** 某条线全部必跑项通过并锁定 `T` 后即直接推进该线；**一线失败或受阻只停该线并汇报，不影响已全部通过的另一线提交与推送**。普通开发在开发主工作树 `dev` 提交；`master` 的普通改动及两条线的上游合并均在各自候选工作树提交，记 `C=$(git rev-parse HEAD)`，合并提交核 `git rev-parse "$C^{tree}"` 等于 `T`、第一/二父依次是 `F`、`U`（不符即停）。对 `dev` 合并，回开发主工作树复核当前分支是 `dev`、HEAD=`F` 且无新的跟踪改动后执行 `git merge --ff-only "$C"`；**不要对 `master` 在主工作树切分支或执行此步**。
-- **推送 `dev` / `master`：** 提交并同步本地后直接推对应 `TARGET`（无需二次放行）。推送前重核线上旧头仍为 `F`、`C` 是已验提交；普通 `git push origin "$C:refs/heads/$TARGET"`（或 `dev` 主树普通提交后 `git push origin dev`），拒绝即停；用 `git ls-remote origin "refs/heads/$TARGET"` 核对结果。只推本次通过验收的 `TARGET`，绝不顺带推 `ziyong`。
+- **推送 `dev` / `master`：** 提交并同步本地后直接推对应 `TARGET`（无需二次放行）。**合并**推送前重核线上旧头仍为 `F`、`C` 是已验提交；**普通提交**推送前确认待推提交已锁定且线上旧头未被他人推进；普通 `git push origin "$C:refs/heads/$TARGET"`（或 `dev` 主树普通提交后 `git push origin dev`），拒绝即停；用 `git ls-remote origin "refs/heads/$TARGET"` 核对结果，并在回复中列出各线 `F/U/T/C`（普通提交为基线与提交 SHA）及检查结论摘要。只推本次通过验收的 `TARGET`，绝不顺带推 `ziyong`。
 - **发运行版（`ziyong` 需单独审核）：** `dev` / `master` 推送不代表放行 `ziyong`。只有用户审核并明确授权发布 `ziyong` 后，才 `git fetch origin`，核 `origin/dev=C` 且 `git merge-base --is-ancestor origin/ziyong "$C"` 成功，再普通 `git push origin "$C:refs/heads/ziyong"` 并核远端头。运行克隆可能自动更新，推送本身就是发布；不替用户重启。需手动落到运行克隆时，先确认实例已停、分支 `ziyong`、工作树干净，再 fetch 并核 `origin/ziyong=C`、旧 HEAD 是 `C` 的祖先，最后 `git merge --ff-only "$C"`；已是 `C` 则不操作，任何分叉都停。
 
 ## 5 · 经验教训实时记录
