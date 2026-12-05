@@ -14,12 +14,12 @@
   | 运行 `WorkBuddy/workbuddy/AzurLaneAutoScript` | `ziyong` | 22267 | `127.0.0.1:16416` | `config/自用.json` |
 
 - 两套克隆的 `config/deploy.yaml` 都是 `AutoUpdate: true`（开发线跟踪 `Branch: dev`，运行线跟踪 `Branch: ziyong`）。GUI 每 5 分钟比对 HEAD 与所跟踪分支：**HEAD 一旦短暂离开该分支就会报「有新版可用」，且报过之后锁死不自愈**（需重启 GUI）。所以切分支、同步 `master` 一律在候选工作树做，不在主工作树动 HEAD。
-- 审查只读：看本地对象用 `git show <已核验SHA>:<路径>`；查线上头用 `git ls-remote`。不得为了读规则 checkout 文件、fetch、暂存、回写或 push。普通开发按用户指定范围改测；**合并、提交、推送、发布运行版不互相授权**。
+- 审查只读：看本地对象用 `git show <已核验SHA>:<路径>`；查线上头用 `git ls-remote`。不得为了读规则 checkout 文件、fetch、暂存、回写或 push。`dev` / `master` 的常规改动与上游合并在全部适用检查通过后，可直接提交、更新本地（`dev` 合入主工作树，`master` 仅在候选工作树操作）并推送 `origin`；**`ziyong` 发布仍须另行审核授权，不得顺带推送**。
 - 不自动 stash、clean、reset --hard、强推或强移分支。不要动实例配置、用户暂存项及私有文件：`dev_tools/gm_{capture,drive,ocr,s,scan}.py`、`dev_tools/q.py`、`启动ALAS-16384.bat`、`提交到dev.bat`。存在的按原始字节记前后哈希，不存在的不补建。只暂存点名路径。
 
 ## 2 · 合并上游：固定两端，只在候选工作树合
 
-1. 在开发克隆确认无未完成的 Git 操作、无跟踪文件改动/暂存项、无不明未跟踪文件。根据授权选 **TARGET=dev**（默认）或 **TARGET=master**。先留住开发根路径 `DEVROOT=$(git rev-parse --show-toplevel)`、`PY="$DEVROOT/toolkit/python.exe"`；以下变量和命令使用 Git Bash，跨终端需重设并复核。
+1. 在开发克隆确认无未完成的 Git 操作、无跟踪文件改动/暂存项、无不明未跟踪文件。根据任务目标选 **TARGET=dev**（默认）或 **TARGET=master**。先留住开发根路径 `DEVROOT=$(git rev-parse --show-toplevel)`、`PY="$DEVROOT/toolkit/python.exe"`；以下变量和命令使用 Git Bash，跨终端需重设并复核。
 2. `git fetch origin && git fetch upstream`，失败即停。取 `F=$(git rev-parse "refs/remotes/origin/$TARGET")`、`U=$(git rev-parse refs/remotes/upstream/master)`；线上 `ls-remote` 必须对应这两个 SHA。操作 `dev` 时本地 `dev` 必须等于 `F`；操作 `master` 不要求创建或切到本地 `master`，规则从开发线读取，不复制进 master。
 3. `B=$(git merge-base --all "$F" "$U")` 必须恰好一个 SHA；`B=U` 表示无新上游，直接报告。分别看 `git diff --name-status -M "$B" "$F"` 和 `git diff --name-status -M "$B" "$U"`，重命名看两端。把 fork 差异逐项对应保护 ID，并查上游是否搬走调用方；未知本地行为先问，不能默认取上游。
 4. 选未用过的 `BACKUP`、`CAND` 分支名与新目录 `WT`。`git branch "$BACKUP" "$F" && git worktree add -b "$CAND" "$WT" "$F"`。进入候选根目录，确认 HEAD=`F`、状态干净后，执行 `git merge --no-ff --no-commit "$U"`。只在这里解决冲突；非冲突错误即停。
@@ -31,15 +31,15 @@
 - **配置：** 从候选根运行 `"$PY" -m module.config.config_updater`，判断进程退出码及 `update_file:` 收尾。首次差异按定义、活动表和旧译文逐项审；不能把意外输出一把暂存。确认并逐路径暂存预期输出后再跑；`git diff --exit-code` 且 `git ls-files --others --exclude-standard` 为空才算复跑无变化。还须跑清单末尾的配置/资产快检（两线通用），并核 CFG 的基线差异；`master` 也不能免。
 - **资产/业务：** 按清单验 OCR、资源写回及任务切换；仅 `dev` 再跑 `"$PY" dev_tools/mod_handler_test.py`，所有子套件退出 0，并核真实调度接线和回落。改动的 `.py` 用项目 Python `compile()`、`.json` 用 `json.load()` 检查。上游批次涉及的测试用兼容环境运行，报告 skip/缺依赖；不连接真实实例补测。纯文档改动无需运行无关业务测试。
 - **格式约束（本仓库特有，违反即返工）：** `启动ALAS-16384.bat`、`提交到dev.bat` 是 **GBK**，用 UTF-8 读写会乱码；`module/**/assets.py` 是一行一个 `Button`/`Template` 的超长单行，只做定点增删，**不重排不换行**（否则整文件变全量 diff）；生成物（`module/config/argument/args.json`、`module/config/config_generated.py`、`config/template.json`、四语 `module/config/i18n/*.json`）只能由生成器产出，不手改。
-- **锁定验收结果：** 要求未合并条目、未暂存差异、意外未跟踪文件都为空；记录 `T=$(git write-tree)`（仅候选，不是只读审查命令）。报告 `F/U/T`、冲突与受保护 ID 的证据；失败或必要项未验证不放行。候选内容再变就重审受影响项并重新记录 `T`。
+- **锁定验收结果：** 要求未合并条目、未暂存差异、意外未跟踪文件都为空；记录 `T=$(git write-tree)`（仅候选，不是只读审查命令）。若任一适用检查失败、存在需人工裁决的冲突/取舍，或核心受保护 ID 无法核验：停并报告 `F/U/T` 与阻塞详情，不提交不推送。全部通过则锁定 `T` 进入 §4（缺 `pytest` / 真机截图等环境限制在汇报中如实列出）；候选内容再变就重审受影响项并重新记录 `T`。
 
-## 4 · 提交、推送与运行版分开放行
+## 4 · 提交、推送与运行版发布
 
-- **提交：** 获准后在候选提交，记 `C=$(git rev-parse HEAD)`；核 `git rev-parse "$C^{tree}"` 等于 `T`，第一、二父依次是 `F`、`U`。不符即停。对 `dev`，回开发主工作树复核当前分支是 `dev`、HEAD=`F` 且无新的跟踪改动，才 `git merge --ff-only "$C"`；不要对 `master` 在主工作树执行这一步。
-- **推开发线：** 获准推对应 `TARGET` 后，重核线上旧头仍为 `F`、`C` 是已验提交。普通 `git push origin "$C:refs/heads/$TARGET"`，拒绝即停；用 `git ls-remote origin "refs/heads/$TARGET"` 核对结果。不推其他分支。
-- **发运行版：** 只有明确授权发布 `ziyong` 后，才 `git fetch origin`，核 `origin/dev=C` 且 `git merge-base --is-ancestor origin/ziyong "$C"` 成功，再普通 `git push origin "$C:refs/heads/ziyong"` 并核远端头。运行克隆可能自动更新，推送本身就是发布；不替用户重启。需手动落到运行克隆时，先确认实例已停、分支 `ziyong`、工作树干净，再 fetch 并核 `origin/ziyong=C`、旧 HEAD 是 `C` 的祖先，最后 `git merge --ff-only "$C"`；已是 `C` 则不操作，任何分叉都停。
+- **提交与同步本地（`dev` / `master`）：** 改完或合并验完通过后直接提交。普通开发在开发主工作树 `dev` 提交；合并上游则在候选工作树提交，记 `C=$(git rev-parse HEAD)`，核 `git rev-parse "$C^{tree}"` 等于 `T`，第一、二父依次是 `F`、`U`，不符即停。对 `dev` 合并，回开发主工作树复核当前分支是 `dev`、HEAD=`F` 且无新的跟踪改动，执行 `git merge --ff-only "$C"`；**不要对 `master` 在主工作树切分支或执行此步**。
+- **推送 `dev` / `master`：** 提交并同步本地后直接推对应目标分支（无需二次放行）。合并推送前重核线上旧头仍为 `F`、`C` 是已验提交；普通 `git push origin "$C:refs/heads/$TARGET"`（或 `dev` 普通提交后 `git push origin dev`），拒绝即停；用 `git ls-remote origin "refs/heads/$TARGET"` 核对结果。只推本次 `TARGET`，不顺带推 `ziyong` 或其他分支。
+- **发运行版（`ziyong` 需单独审核）：** `dev` / `master` 推送不代表放行 `ziyong`。只有用户审核并明确授权发布 `ziyong` 后，才 `git fetch origin`，核 `origin/dev=C` 且 `git merge-base --is-ancestor origin/ziyong "$C"` 成功，再普通 `git push origin "$C:refs/heads/ziyong"` 并核远端头。运行克隆可能自动更新，推送本身就是发布；不替用户重启。需手动落到运行克隆时，先确认实例已停、分支 `ziyong`、工作树干净，再 fetch 并核 `origin/ziyong=C`、旧 HEAD 是 `C` 的祖先，最后 `git merge --ff-only "$C"`；已是 `C` 则不操作，任何分叉都停。
 
 ## 5 · 经验教训实时记录
 
-- **发现即记，但合并窗口先记账后落盘：** 遇到真实工具链限制、脚本反直觉细节或规范盲区并核实根因后，按「现象 / 根因 / 正确做法」精简记入开发克隆主工作树的 [LESSONS.md](LESSONS.md)（仅留 `dev` 与 `ziyong`，不带进 `master`）。平时开发/排障当场写；**一旦进入 §2～§4 的合并窗口（`dev` 到主工作树完成 `ff-only` 及当轮获准推送为止，`master` 到候选提交 `C` 及当轮获准推送 `origin/master` 完成为止），候选树和主工作树里的 `AGENTS.md`、`FORK_MODS.md`、`LESSONS.md` 一律不动**（避免破坏候选 `T` 或因主树出现已跟踪改动而卡死 §4 前检），先在汇报/仓库外草稿记要点，合并收尾后再另起独立 `Docs:` 提交统一补齐到 `dev`。
+- **发现即记，但合并窗口先记账后落盘：** 遇到真实工具链限制、脚本反直觉细节或规范盲区并核实根因后，按「现象 / 根因 / 正确做法」精简记入开发克隆主工作树的 [LESSONS.md](LESSONS.md)（仅留 `dev` 与 `ziyong`，不带进 `master`）。平时开发/排障当场写；**一旦进入 §2～§4 的合并窗口（`dev` 到主工作树完成 `ff-only` 并完成推送 `origin/dev` 为止，`master` 到候选提交 `C` 并完成推送 `origin/master` 为止），候选树和主工作树里的 `AGENTS.md`、`FORK_MODS.md`、`LESSONS.md` 一律不动**（避免破坏候选 `T` 或因主树出现已跟踪改动而卡死 §4 前检），先在汇报/仓库外草稿记要点，合并收尾后再另起独立 `Docs:` 提交统一补齐到 `dev`。
 - **分工、销账与只读边界：** 通用硬红线进 `AGENTS.md`，个人魔改锚点进 `FORK_MODS.md`，可复用避坑进 `LESSONS.md`，互不重复抄写。已被提炼进前两份文档、或因环境/代码变更失效的条目立即删除，同主题超过 3 条时合并。仅在有写入授权的任务中直接改写文档；纯只读审查任务不改动工作树，只在回复中建议补充。
