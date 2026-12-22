@@ -13,10 +13,15 @@
 - **根因**：PowerShell 向外部原生程序传递含内层双引号的字符串参数时不会按 POSIX shell 规则保留转义，且跨进程命令行编码易受控制台代码页影响。
 - **正确做法**：不先套一层 shell——系统 `PATH` 可用时直接调 `git`，否则优先直接调 `toolkit\Git\cmd\git.exe` 与 `toolkit\python.exe`；确需多行 Bash 脚本或中文路径处理时，将 `.sh` 写到**仓库工作树之外**的系统临时目录（如 `$TEMP`、`/tmp` 或会话 scratch 目录）执行并用完删除，**严禁在仓库内留下未跟踪临时脚本**（避免违反 `AGENTS.md` §2 前置干净检查）。
 
-### `toolkit\python.exe`（3.7.6）默认无 `pytest`，且仓库无 `collection/` 截图
-- **现象**：上游新增/修改的 `tests/`（如 `tests/island/*`、`tests/island_handler/*`、`tests/os_shop/test_port_shop_screenshots.py`）运行 `python -m pytest` 报 `No module named pytest`；带 `@image(...)` 装饰器的测试依赖 `collection/` 下的真实游戏截图（被 `.gitignore` 忽略，仓库不附带）。
-- **根因**：项目内置 Python 3.7.6 未预装 `pytest`，而系统较新的 Python（如 3.14）缺少 `numpy`/`opencv-python`/`Pillow`/`PyYAML` 等 ALAS 运行依赖。
-- **正确做法**：语法可用 `toolkit\python.exe` 的 `compile()` 与 `json.load()` 校验，无 `pytest` 依赖的独立测试（如 `tests/base/test_decorator.py`）可直接导入函数运行；如需跑纯逻辑 `pytest` 套件，必须先请用户拍板是否允许安装，且若用 `pip --target` 装到临时隔离目录（不污染 `toolkit\`），必须钉版本 **`pytest<8`**（`7.4.x` 是最后支持 Python 3.7 的版本，`pytest>=8.0` 要求 Python `>=3.8`），绝不把缺失 `collection/` 的截图测试当成已通过。
+### `toolkit\python.exe`（3.7.6）默认无 `pytest`、旧版 `numpy` 缺 `default_rng`，且仓库无 `collection/` 截图
+- **现象**：上游新增/修改的 `tests/`（如 `tests/island/*`、`tests/island_handler/*`、`tests/os_shop/test_port_shop_screenshots.py`）运行 `python -m pytest` 报 `No module named pytest`；部分测试（如 [tests/os/test_globe_detection.py](tests/os/test_globe_detection.py)）还调用 `np.random.default_rng`（NumPy ≥ 1.17），在内置 `numpy==1.16.6` 下即使脱离 `pytest` 也会触发 `AttributeError`；带 `@image(...)` 装饰器的测试依赖 `collection/` 下的真实游戏截图（被 `.gitignore` 忽略，仓库不附带）。
+- **根因**：项目内置 Python 3.7.6 未预装 `pytest` 且打包 `numpy==1.16.6`（`module/` 运行时代码仍兼容 3.7.6 / 1.16.6），而系统较新的 Python（如 3.14）缺少 `numpy`/`opencv-python`/`Pillow`/`PyYAML` 等 ALAS 运行依赖。
+- **正确做法**：语法可用 `toolkit\python.exe` 的 `compile()` 与 `json.load()` 校验，无 `pytest` 依赖的独立测试（如 [tests/base/test_decorator.py](tests/base/test_decorator.py)）可直接导入函数运行；纯 Python 等价验证遇到 `default_rng` 时仅在仓外临时脚本用 `np.random.RandomState(...).randint(...)` 替代，不修改上游测试源码。如需跑纯逻辑 `pytest` 套件，必须先请用户拍板是否允许安装，且若用 `pip --target` 装到临时隔离目录（不污染 `toolkit\`），必须钉版本 **`pytest<8`**（`7.4.x` 是最后支持 Python 3.7 的版本，`pytest>=8.0` 要求 Python `>=3.8`），绝不把缺失 `collection/` 的截图测试当成已通过。
+
+### Windows PowerShell 5.1 单行输出拆串与变量大小写不敏感陷阱
+- **现象**：在 PowerShell 5.1 中用 `$B = (& $git merge-base --all ...)` 接取仅 1 行输出后按 `$B[0]` 取值会得到首字符（如 `'e'`）；同一脚本中使用 `$t` 与 `$T` 时后者会静默覆盖前者。
+- **根因**：PowerShell 5.1 变量名不区分大小写，且外部命令仅输出 1 行时标准输出赋值为 `String` 而非数组，索引 `[0]` 会按字符切片。
+- **正确做法**：接取可能只返回 1 行的 Git 输出统一用 `@(& $git ...)` 强制转数组并核 `.Count`；脚本内绝不依赖大小写区分变量名。
 
 ---
 
