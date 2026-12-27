@@ -7,7 +7,7 @@
 | CFG | 两线 | 生成配置后 Dashboard 资源组及四语显示名不丢。活动选项取自活动表，不是仅扫描目录。 | `module/config/argument/{dashboard,argument,gui}.yaml`、`module/config/config_updater.py`、`campaign/Readme.md` | 解析 YAML：`Dashboard` 为非空 list，合并前的资源不能少。以该列表为子集检查 `module/config/argument/args.json` 和 `config/template.json` 的顶层 `Dashboard`；对照 `module/config/config_generated.py` 的资源字段及 `module/config/i18n/*.json` 四语的 `Gui.Overview.<资源组>` 与 `Gui.Button.DashboardON` / `Gui.Button.DashboardOFF`（不得为未译键名；`Gui.Overview.Dashboard` 系未渲染占位键）。检查实际 `deep_iter(dashboard_and_task, min_depth=1, depth=3)` 调用，不算注释；两线分别跑生成器。 |
 | LOG | 两线 | `LogRes` 更新值和记录时间；战斗前后的改动、建造与购物等处的即时刷新不能被延迟或丢弃。 | `module/log_res/log_res.py`；`module/campaign/{campaign_status,campaign_event,run}.py`、`module/combat/auto_search_combat.py`、`module/{gacha/gacha_reward,shop/shop_status,os_handler/action_point,os_handler/os_status,raid/raid,coalition/coalition}.py` | 对照 `F` 跟踪每个受影响的资源：采样 → `config.modified` → 对应实例的 `update()`；分别核对 `run.py` 战前 `self.config`、战后 `self.campaign.config`，以及原先立即写盘的调用点。不能仅证明 `LogRes` 类仍在。 |
 | UI | 两线 | 日志页能切换仪表盘；简略/完整视图和桌面、移动、明暗样式仍有对应实现。 | `module/webui/{app,widgets,pin}.py`、`module/config/utils.py`、`assets/gui/css/{alas,alas-pc,alas-mobile,dark-alas,light-alas}.css` | 从切换回调跟到 `alas_update_dashboard`，对照 `F` 核查布局和主题选择器仍匹配；上游同名 CSS 按规则段合并，不整份覆盖。未实际检查画面不声称已做 GUI 验证。 |
-| OCR | 两线 | `OCR_COIN_LIMIT`、`OCR_GEM`、`OCR_OIL_LIMIT` 三符号及源图保留；不同服可合法共用 CN 图片。 | `module/campaign/assets.py`、`assets/cn/campaign/`、`module/campaign/campaign_status.py`、`module/shop/shop_status.py` | 逐符号核对四服映射；两个 LIMIT 的采样调用不能丢，`OCR_GEM` 无直接调用也不是删除理由。扫描候选 `module/**/assets.py`、`campaign/**/assets.py` 的所有 `./assets/` 字面路径（含 GIF），按 Git 跟踪路径**区分大小写**验存在，断链必须为 0。等价副本也不能顺手删；另获批准后才核相同字节、全部引用已迁移、无断链。 |
+| OCR | 两线 | `OCR_COIN_LIMIT`、`OCR_GEM`、`OCR_OIL_LIMIT` 三符号及源图保留；不同服可合法共用 CN 图片。战役按画面选字色，建造和科研船坞能读取金币。 | `module/campaign/assets.py`、`assets/cn/campaign/`、`module/campaign/campaign_status.py`、`module/shop/shop_status.py`、`module/gacha/gacha_reward.py`、`module/shipyard/{ui,shipyard_reward}.py` | 运行下方快检，覆盖战役正常与遮罩画面、建造用券与消耗魔方、船坞白色及非白色主页。逐符号核对四服映射；两个 LIMIT 的采样调用不能丢，`OCR_GEM` 无直接调用也不是删除理由。扫描候选 `module/**/assets.py`、`campaign/**/assets.py` 的所有 `./assets/` 字面路径（含 GIF），按 Git 跟踪路径**区分大小写**验存在，断链必须为 0。等价副本也不能顺手删；另获批准后才核相同字节、全部引用已迁移、无断链。 |
 | BAL | 两线 | TaskBalancer 依仪表盘金币判定；未开启或未触发不得切任务。 | `module/campaign/campaign_event.py`：`triggered_task_balancer`、`handle_task_balancer` | 用假配置断言：开关关、金币为 0、不合资格、金币等于或超过阈值均不调度；开关开、任务合资格且 `0 < 金币 < 阈值` 时，依次 `task_delay(minute=5)` → `task_call(配置目标)` → `task_stop()`，各一次。 |
 | FALL | dev | 活动结束/失效时，刷紧急委托从非主线退回 `16-3`，不把它变成所有任务的默认关卡。 | `module/campaign/campaign_event.py`：`_reset_gems_farming`、`GEMS_FARMING_FALLBACK_STAGE`；`campaign/campaign_main/campaign_16_3.py` | 三种输入：目标任务且为活动图 → 写 `16-3` 与 `campaign_main`；已在主线 → 不写；非目标任务 → 不写。检查关卡文件仍可定位。 |
 | MOD | dev | 每轮调度先处理倍率再执行任务；启动纠偏只做一次，`RequestHumanTakeover` 通知并退出，不进入任务。未分组任务沿用已有决定，无历史不动作；不把小游戏硬列为强制关闭。 | `alas.py` 调度循环、`module/mod_handler/{mod_handler,mod_overlay,mod_prefs,mod_ui}.py`、`dev_tools/mod_*.py` | 核对 `check_on_startup`（首次）→ `check_then_set`（每次）→ `self.run`；人工接管异常不能落入普通告警后继续。跑离线套件，保留各后端既有回读、失败及未配置分支；不能把模拟 E2E 当真实调度证明。 |
@@ -17,42 +17,14 @@
 
 仅在个人行为新增、变更、迁移或获准退役时更新对应行。不把某次统计数字当成通过条件。
 
-### 候选快检：配置与资产（不连设备）
+### 候选快检（两线分别执行，不连接设备）
 
-在候选根按 `AGENTS.md` 设置 `PY`，两线均可直接运行。退出 0 只证明下面的断言成立；不能代替翻译对照、动态素材路径、GUI 或真实调度检查。
+在开发主树记录 `DEVROOT` 和 `PY`（见 [AGENTS.md](AGENTS.md) §2），进入要验收的工作树根目录。合并时用该线的 `F`，普通提交前可省略 `--base "$F"`，默认对比当前 `HEAD`。
 
 ```bash
-"$PY" -B - <<'PYCODE'
-import ast, json, subprocess
-from pathlib import Path
-import yaml
-
-def load(path):
-    return json.loads(Path(path).read_bytes())
-
-def require(ok, message):
-    if not ok:
-        raise SystemExit(message)
-
-args = load('module/config/argument/args.json')
-template = load('config/template.json')
-groups = yaml.safe_load(Path('module/config/argument/dashboard.yaml').read_text(encoding='utf-8'))['Dashboard']
-require(isinstance(groups, list) and groups, 'Dashboard must be a non-empty list')
-for group in groups:
-    for doc in (args, template):
-        require(group in doc['Dashboard'] and 'Value' in doc['Dashboard'][group], 'Missing Dashboard value: ' + group)
-tracked = {p.decode('utf-8') for p in subprocess.check_output(['git', 'ls-files', '-z']).split(b'\0') if p}
-files = sorted(p for p in tracked if p.startswith(('module/', 'campaign/')) and p.endswith('/assets.py'))
-refs = set()
-for path in files:
-    for node in ast.walk(ast.parse(Path(path).read_bytes(), filename=path)):
-        if isinstance(node, ast.Str) and node.s.startswith('./assets/'):
-            refs.add(node.s[2:])
-require(refs, 'No asset literals found: check the scan scope')
-missing = sorted(p for p in refs if p not in tracked or not Path(p).is_file())
-require(not missing, 'Missing assets: ' + ', '.join(missing))
-for symbol in ('OCR_COIN_LIMIT', 'OCR_GEM', 'OCR_OIL_LIMIT'):
-    require('assets/cn/campaign/' + symbol + '.png' in refs, 'Missing OCR reference: ' + symbol)
-print('OK: {} Dashboard groups, {} asset modules, {} distinct paths'.format(len(groups), len(files), len(refs)))
-PYCODE
+"$PY" -B "$DEVROOT/dev_tools/fork_check.py" --base "$F"
 ```
+
+[快检脚本](dev_tools/fork_check.py) 从当前工作树读取配置、Git 跟踪路径和业务代码，输出目录与基线。它核对仪表盘资源、生成字段、四语显示名及资产路径，再按四服分进程运行[金币回归测试](tests/campaign/test_coin_ocr.py)。两份工具留在 dev，验 master 时也从开发主树调用。
+
+测试用合成画面和模拟模型输出验证裁剪、字色、数值转换和写回。活动表、译文语义、动态路径、其余调用链仍按上表检查。实际画面、OCR 准确率与真实调度另行标注验证状态。
