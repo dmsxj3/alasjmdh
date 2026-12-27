@@ -10,6 +10,7 @@ import yaml
 
 DASHBOARD = 'module/config/argument/dashboard.yaml'
 COIN_TEST = Path(__file__).resolve().parents[1] / 'tests/campaign/test_coin_ocr.py'
+DASHBOARD_TEST = COIN_TEST.with_name('test_dashboard.py')
 
 
 def git(*args):
@@ -82,6 +83,8 @@ def main():
     print(f'Checking {Path.cwd()} at {git("rev-parse", "--short", "HEAD").strip()}')
     check_dashboard(base)
     check_assets()
+    result = subprocess.run([sys.executable, '-B', str(DASHBOARD_TEST)])
+    require(result.returncode == 0, 'Dashboard behavior checks failed')
     # Use fresh interpreters so server-specific readers and asset caches cannot leak across cases.
     for server in ('cn', 'en', 'jp', 'tw'):
         print(f'Checking coin OCR: {server}', flush=True)

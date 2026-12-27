@@ -18,6 +18,7 @@ ModPrefs 自检 —— XML 读写逻辑 + set_multiplier 的完整编排（假�
 import json
 import os
 import sys
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mod_handler_testkit import (  # noqa: E402
@@ -27,10 +28,24 @@ from mod_handler_testkit import (  # noqa: E402
 install_stubs()
 
 from module.mod_handler.mod_prefs import ModPrefs  # noqa: E402
+from module.mod_handler import mod_prefs  # noqa: E402
 
 checker = Checker('ModPrefs 自检')
 check = checker.check
 eq = checker.eq
+
+config = {'Alas': {'Emulator': {'Serial': 'offline-A'}},
+          'ModHandler': {'ModHandler': {'OffKeys': 'test=0', 'OnKeys': 'test=1'}}}
+with patch.object(mod_prefs, '_adb_devices_static', return_value=['other-B']) as devices, \
+        patch.object(mod_prefs, '_adb_connect_static', side_effect=lambda serial, **kw: serial == 'other-B'), \
+        patch.object(mod_prefs, '_adb_su_static', return_value='<map><int name="test" value="1"/></map>') as read:
+    eq('指定设备离线时不显示其他设备状态', mod_prefs.describe_state_readonly(config)['option'], 'unknown')
+    check('未读取其他设备', not read.called)
+    config['Alas']['Emulator']['Serial'] = 'auto'
+    eq('自动选择唯一在线设备', mod_prefs.describe_state_readonly(config)['option'], 'on')
+    devices.return_value = ['other-B', 'other-C']
+    eq('多台设备时不猜测状态', mod_prefs.describe_state_readonly(config)['option'], 'unknown')
+    eq('显式序列号优先', mod_prefs._candidate_serials(config, 'selected-D'), ['selected-D'])
 
 parse = ModPrefs.parse
 build_xml = ModPrefs.build_xml

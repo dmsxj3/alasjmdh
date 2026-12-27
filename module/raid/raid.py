@@ -265,11 +265,8 @@ class Raid(MapOperation, RaidCombat, CampaignEvent):
                 logger.hr('Triggered stop condition: Event PT limit')
                 return True
         # TaskBalancer
-        if coin_check:
-            if self.config.TaskBalancer_Enable and self.triggered_task_balancer():
-                logger.hr('Triggered stop condition: Coin limit')
-                self.handle_task_balancer()
-                return True
+        if coin_check and self.config.TaskBalancer_Enable and self.is_balancer_task():
+            return self.handle_task_balancer(self.get_coin(update=True))
 
         return False
 

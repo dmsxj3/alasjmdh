@@ -91,7 +91,7 @@ class CampaignRun(CampaignEvent, ShopStatus):
         # Oil limit
         if oil_check:
             self.status_get_gems()
-            self.get_coin()
+            coin = self.get_coin()
             _oil = self.get_oil()
             if _oil < max(500, self.config.StopCondition_OilLimit):
                 logger.hr('Triggered stop condition: Oil limit')
@@ -116,17 +116,12 @@ class CampaignRun(CampaignEvent, ShopStatus):
         if oil_check and self.campaign.event_pt_limit_triggered():
             logger.hr('Triggered stop condition: Event PT limit')
             return True
-        # Auto search TaskBalancer
-        if self.config.TaskBalancer_Enable and self.campaign.auto_search_coin_limit_triggered:
-            logger.hr('Triggered stop condition: Auto search coin limit')
-            self.handle_task_balancer()
-            return True
-        # TaskBalancer
+        # The stage has a separate config. Neither the queued sample nor the
+        # stage's last write is guaranteed to be visible in self.config.data.
         if oil_check and self.run_count >= 1:
-            if self.config.TaskBalancer_Enable and self.triggered_task_balancer():
-                logger.hr('Triggered stop condition: Coin limit')
-                self.handle_task_balancer()
-                return True
+            return self.handle_task_balancer(coin)
+        if not oil_check and self.config.TaskBalancer_Enable and self.campaign.auto_search_coin_limit_triggered:
+            return self.handle_task_balancer(self.campaign.auto_search_coin)
 
         return False
 

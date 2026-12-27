@@ -165,24 +165,14 @@ def _keys_detail(parsed, target):
 
 def _candidate_serials(config, serial=None, devices_timeout=15):
     """
-    候选设备列表：显式 serial -> 配置里的 serial -> adb devices 里所有在线设备。
-
-    为什么要逐个试：ALAS 的 Emulator_Serial 有时写成 'auto' 或用别名，
-    而 adb 里可能同时挂着真机与模拟器（真机通常没 root）。
-    devices_timeout：内部 adb devices 的子进程超时（GUI 只读路径会传小值，
-    第三轮审查 R-3：这个调用本身也占预算，不能放任 15s）。
+    只查询指定的实例。自动选择需要唯一在线设备，避免把其他实例的状态显示在当前页面。
     """
-    out = []
-    if serial:
-        out.append(serial)
-    cfg_serial = str(deep_get(config, 'Alas.Emulator.Serial', default='') or '')
-    if cfg_serial and cfg_serial != 'auto':
-        out.append(cfg_serial)
-    seen = []
-    for item in out + _adb_devices_static(timeout=devices_timeout):
-        if item not in seen:
-            seen.append(item)
-    return seen
+    for value in (serial, deep_get(config, 'Alas.Emulator.Serial')):
+        target = str(value or '').strip()
+        if target and target != 'auto':
+            return [target]
+    devices = _adb_devices_static(timeout=devices_timeout)
+    return devices if len(devices) == 1 else []
 
 
 def describe_state_readonly(config, serial=None):
@@ -214,14 +204,12 @@ def describe_state_readonly(config, serial=None):
     remote = f'/data/data/{package}/shared_prefs/{prefs_file}.xml'
     raw = None
     tried = []
-    # 整体预算 8s（第二轮审查 N-2 / 第三轮 R-3 收紧）：候选设备可能多达 4 个，
-    # 逐个 connect+su 各 5s 最坏 40s。三条纪律：
-    #   1. 候选列表只算一次（_adb_devices_static 内部的 adb devices 本身耗时）；
-    #   2. adb devices / connect / su 全部传小超时；
-    #   3. 每个候选的超时按剩余预算逐次收紧，单候选最坏也吃不满预算。
+    # GUI 同步调用，限制设备查询、重连与读取的等待时间。
     import time as _time
     deadline = _time.time() + 8
     candidates = _candidate_serials(data, serial, devices_timeout=3)
+    if not candidates:
+        return {'option': 'unknown', 'detail': '无法确定唯一的在线设备，请检查模拟器序列号'}
     for candidate in candidates:
         tried.append(candidate)
         remaining = deadline - _time.time()
@@ -231,7 +219,12 @@ def describe_state_readonly(config, serial=None):
             break
         step_timeout = int(max(1, min(5, remaining)))
         # 掉线时先尝试重连一次，否则会静默读不到
-        _adb_connect_static(candidate, timeout=step_timeout)
+        if not _adb_connect_static(candidate, timeout=step_timeout):
+            continue
+        remaining = deadline - _time.time()
+        if remaining <= 0:
+            break
+        step_timeout = min(5, remaining)
         try:
             out = _adb_su_static(f'cat {remote}', serial=candidate, timeout=step_timeout)
         except Exception as e:

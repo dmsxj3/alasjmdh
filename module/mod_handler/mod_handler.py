@@ -583,7 +583,7 @@ class ModHandler(ModuleBase):
             # 若本次会话与本地缓存都没有决定过，则完全不动。
             # （实际来源是落盘缓存：_last_want 活不过任务边界，见 __init__ 注释。）
             want_on = self._last_want
-            if want_on is None:
+            if want_on is None and self.get_decided():
                 want_on = self.get_state()
             if want_on is None:
                 logger.info(f'ModHandler: task `{task}` not in any group and no previous decision, '
@@ -608,6 +608,10 @@ class ModHandler(ModuleBase):
                     f'（缓存显示 OFF，可能是手动改过倍率或读取断开）—— '
                     f'不信任缓存，重新执行一次关闭')
             else:
+                # The scheduler creates a new handler for the next task. Record
+                # the confirmed decision even when no device write was needed.
+                if source == 'device' and (not self.get_decided() or self.get_state() != want_on):
+                    self.set_state(want_on)
                 logger.attr('ModHandler', f'{task}: multiplier already {"ON" if want_on else "OFF"}')
                 return False
 

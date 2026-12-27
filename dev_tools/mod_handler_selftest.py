@@ -398,6 +398,20 @@ h, cfg, dev = new_handler()
 changed = h.check_then_set('commission')
 check('无历史决定时未列出任务不动作', changed is False and h._applied == [])
 
+h, cfg, dev = new_handler()
+h.set_state(True, decided=False)
+h.read_backend_state = lambda: False
+h.check_then_set('commission')
+eq('没有明确决定的历史记录不能触发委托改动', h._applied, [])
+
+h.set_state(True)
+h.check_then_set('exercise')
+eq('演习时设备已经关闭，仍应记住本次决定', h.get_state(), False)
+next_handler, _, _ = new_handler(config_name=cfg.config_name)
+next_handler.read_backend_state = lambda: False
+next_handler.check_then_set('commission')
+eq('新建的委托处理器不会恢复演习前的旧决定', next_handler._applied, [])
+
 # 4.5 外部改动被纠偏（设备说开着，策略要关）
 h, cfg, dev = new_handler()
 h.read_backend_state = lambda: True
