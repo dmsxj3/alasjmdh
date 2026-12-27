@@ -23,6 +23,7 @@
 - **现象**　内置 Python 3.7.6 从部分 Windows 打包应用启动时，导入 SciPy 1.4.1 的 `minpack2` 或 `_fblas` 报错。同一解释器从普通桌面启动可以通过相同测试。
 - **根因**　这版 SciPy 把自己的 `.libs` 追加到 `PATH`。继承应用包身份的进程按 [Windows 打包应用的 DLL 搜索顺序](https://learn.microsoft.com/en-us/windows/win32/dlls/dynamic-link-library-search-order) 查找依赖，默认不查 `PATH`。可用 `GetCurrentPackageFullName` 核对实际执行测试的 Python 子进程。
 - **正确做法**　从候选根目录运行 [快检](dev_tools/fork_check.py)。[独立测试入口](tests/campaign/_offline_env.py) 在每个受影响的子进程里临时指定随解释器安装的 SciPy 目录，导入后恢复。诊断日常挂机时另用普通桌面启动的解释器加载登录、委托及地图模块，避免只看 GUI 能否打开就判断依赖正常。
+- **实图 OCR**　快检使用模拟读数，首次加载真实模型还会导入 MXNet。内置 MXNet 也依赖 `PATH` 查找同目录的 DLL。若在上述打包进程中复现 `WinError 126`，可在独立测试进程中临时指定该解释器的 `Lib/site-packages/mxnet` 目录，导入 `mxnet` 后立即恢复原 DLL 搜索目录。不要改系统环境或挂机配置。
 
 ### Windows PowerShell 5.1 单行输出拆串与变量大小写不敏感陷阱
 - **现象**：在 PowerShell 5.1 中用 `$B = (& $git merge-base --all ...)` 接取仅 1 行输出后按 `$B[0]` 取值会得到首字符（如 `'e'`）；同一脚本中使用 `$t` 与 `$T` 时后者会静默覆盖前者。

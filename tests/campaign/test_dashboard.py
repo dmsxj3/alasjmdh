@@ -212,6 +212,17 @@ class TestDisplay(unittest.TestCase):
             text.reset_mock()
             render(obj, groups_to_display=['Coin'])
             text.assert_not_called()
+            # Shop and OpSi may report a balance before a campaign reads its cap.
+            for key, amount, limit in [('Coin', 12345, 80000), ('Oil', 9000, 16000)]:
+                with self.subTest(resource=key):
+                    groups[key].update(Value=amount, Record=now, Limit=0)
+                    text.reset_mock()
+                    render(obj, groups_to_display=[key])
+                    self.assertEqual(text.call_args_list[:2], [call(str(amount)), call('')])
+                    groups[key]['Limit'] = limit
+                    text.reset_mock()
+                    render(obj, groups_to_display=[key])
+                    text.assert_any_call(f' / {limit}')
             render(obj, groups_to_display=['Pt'])
             text.assert_any_call('4000')
             self.assertEqual(app.timedelta_to_text({'s': 0}), '0Gui.Overview.SecondsAgo')
