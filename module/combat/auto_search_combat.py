@@ -13,6 +13,7 @@ class AutoSearchCombat(MapOperation, Combat, CampaignStatus):
     _auto_search_status_confirm = False
     auto_search_oil_limit_triggered = False
     auto_search_coin_limit_triggered = False
+    auto_search_coin = 0
 
     def _handle_auto_search_menu_missing(self):
         """
@@ -121,21 +122,13 @@ class AutoSearchCombat(MapOperation, Combat, CampaignStatus):
         if not checked:
             limit = self.config.TaskBalancer_CoinLimit
             coin = self.get_coin()
+            self.auto_search_coin = coin
+            self.auto_search_coin_limit_triggered = (
+                self.config.TaskBalancer_Enable and 0 < coin < limit and self.is_balancer_task()
+            )
             if coin == 0:
                 logger.warning('Coin not found')
             else:
-                if self.is_balancer_task():
-                    if coin < limit:
-                        logger.info('Reach coin limit')
-                        self.auto_search_coin_limit_triggered = True
-                    else:
-                        # Enough coin
-                        self.auto_search_coin_limit_triggered = False
-                else:
-                    if self.auto_search_coin_limit_triggered:
-                        logger.warning('auto_search_coin_limit_triggered but coin recovered, '
-                                       'probably because of wrong OCR result before')
-                    self.auto_search_coin_limit_triggered = False
                 checked = True
 
         return checked

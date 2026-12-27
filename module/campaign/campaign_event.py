@@ -71,14 +71,14 @@ class CampaignEvent(CampaignStatus):
         )
         tasks = EVENTS + RAIDS + COALITIONS + GEMS_FARMINGS + HOSPITAL
         command = self.config.Scheduler_Command
-        if limit <= 0 or command not in tasks:
-            self.get_event_pt()
+        if command not in tasks:
             return False
         if command in GEMS_FARMINGS and self.stage_is_main(self.config.Campaign_Name):
-            self.get_event_pt()
             return False
 
         pt = self.get_event_pt()
+        if limit <= 0:
+            return False
         logger.attr('Event_PT_limit', f'{pt}/{limit}')
         if pt >= limit:
             logger.hr(f'Reach event PT limit: {limit}')
@@ -112,7 +112,7 @@ class CampaignEvent(CampaignStatus):
         else:
             return False
 
-    def triggered_task_balancer(self):
+    def triggered_task_balancer(self, coin=None):
         """
         Returns:
             bool: If triggered task_call
@@ -121,37 +121,23 @@ class CampaignEvent(CampaignStatus):
         """
         from module.config.deep import deep_get
         limit = self.config.TaskBalancer_CoinLimit
-        coin = deep_get(self.config.data, 'Dashboard.Coin.Value')
+        if coin is None:
+            coin = deep_get(self.config.data, 'Dashboard.Coin.Value')
         logger.attr('Coin Count', coin)
-        tasks = [
-            'Event',
-            'Event2',
-            'Raid',
-            'GemsFarming',
-        ]
-        command = self.config.Scheduler_Command
-        # Check Coin
-        if coin == 0:
-            # Avoid wrong/zero OCR result
+        if type(coin) is not int or coin <= 0:
             logger.warning('Coin not found')
             return False
-        else:
-            if self.is_balancer_task():
-                if coin < limit:
-                    logger.hr('Reach Coin limit')
-                    return True
-                else:
-                    return False
-            else:
-                return False
+        return self.is_balancer_task() and coin < limit
 
-    def handle_task_balancer(self):
-        if self.config.TaskBalancer_Enable and self.triggered_task_balancer():
-            self.config.task_delay(minute=5)
-            next_task = self.config.TaskBalancer_TaskCall
-            logger.hr(f'TaskBalancer triggered, switching task to {next_task}')
-            self.config.task_call(next_task)
-            self.config.task_stop()
+    def handle_task_balancer(self, coin=None):
+        if not self.config.TaskBalancer_Enable or not self.triggered_task_balancer(coin):
+            return False
+        self.config.task_delay(minute=5)
+        next_task = self.config.TaskBalancer_TaskCall
+        logger.hr(f'TaskBalancer triggered, switching task to {next_task}')
+        self.config.task_call(next_task)
+        self.config.task_stop()
+        return True
 
     def is_event_entrance_available(self):
         """

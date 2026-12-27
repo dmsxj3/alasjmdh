@@ -113,6 +113,9 @@ def timedelta_to_text(delta=None):
     time_delta_name_suffix = 'NoData'
     time_delta_display = ''
     if isinstance(delta, dict):
+        # A valid record from this second is distinct from missing data.
+        time_delta_name_suffix = 'SecondsAgo'
+        time_delta_display = 0
         for _key in delta:
             if delta[_key]:
                 time_delta_name_suffix = time_delta_name_suffix_dict[_key]
@@ -726,6 +729,7 @@ class AlasGUI(Frame):
                 value_total = f' ({group["Total"]})'
                 value_limit = ''
             elif group_name == 'Pt':
+                value_total = ''
                 value_limit = ' / ' + re.sub(r'[,.\'"，。]', '',
                                              str(deep_get(self.alas_config.data, 'EventGeneral.EventGeneral.PtLimit')))
                 if value_limit == ' / 0':
@@ -745,11 +749,10 @@ class AlasGUI(Frame):
                 delta = timedelta_to_text()
             else:
                 delta = timedelta_to_text(time_delta(value_time - time_now))
-            if group_name not in self._log.last_display_time.keys():
-                self._log.last_display_time[group_name] = ''
-            if self._log.last_display_time[group_name] == delta and not self._log.first_display:
+            display = (value, value_limit, value_total, delta, group['Color'])
+            if self._log.last_display_time.get(group_name) == display and not self._log.first_display:
                 continue
-            self._log.last_display_time[group_name] = delta
+            self._log.last_display_time[group_name] = display
 
             # if self._log.first_display:
             # Handle width

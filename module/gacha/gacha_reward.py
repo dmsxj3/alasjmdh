@@ -122,12 +122,8 @@ class RewardGacha(GachaUI, Retirement):
 
             break
 
-        # Modify resources, return current 'target_count'
+        # A quote does not spend resources. Preparation may still fail.
         logger.info(f'Able to submit up to {target_count} build orders')
-        self.build_coin_count -= gold_total
-        self.build_cube_count -= cube_total
-        LogRes(self.config).Cube = self.build_cube_count
-        self.config.update()
         return target_count
 
     def gacha_goto_pool(self, target_pool):
@@ -318,6 +314,7 @@ class RewardGacha(GachaUI, Retirement):
         # OCR build tickets, decide use cubes/coins or not
         # buy = [rolls_using_tickets, rolls_using_cubes]
         buy = [self.config.Gacha_Amount, 0]
+        self.build_ticket_count = 0
         if actual_pool == "event" and self.config.Gacha_UseTicket:
             if self.appear(BUILD_TICKET_CHECK, offset=(30, 30)):
                 self.build_ticket_count = OCR_BUILD_TICKET_COUNT.ocr(self.device.image)
@@ -327,23 +324,26 @@ class RewardGacha(GachaUI, Retirement):
             buy[0] = self.build_ticket_count
             # Calculate rolls allowed based on configurations and resources
             buy[1] = self.gacha_calculate(self.config.Gacha_Amount - self.build_ticket_count, gold_cost, cube_cost)
-        else:
-            LogRes(self.config).Cube = self.build_cube_count
-            self.config.update()
 
         # Submit 'buy_count' and execute if capable
         # Cannot use handle_popup_confirm, this window
         # lacks POPUP_CANCEL
         result = False
-        for buy_count in buy:
-            if self.gacha_prep(buy_count):
+        for use_cubes, buy_count in zip((False, True), buy):
+            prepared = self.gacha_prep(buy_count)
+            if prepared:
                 self.gacha_submit()
-
-                # If configured to use drill after build
-                if self.config.Gacha_UseDrill:
-                    self.gacha_flush_queue()
-                # Return True if any submit successed
                 result = True
+                if use_cubes:
+                    self.build_coin_count -= gold_cost * buy_count
+                    self.build_cube_count -= cube_cost * buy_count
+
+            # Write once, after the last order decision and before using drills.
+            if use_cubes:
+                LogRes(self.config).Cube = self.build_cube_count
+                self.config.update()
+            if prepared and self.config.Gacha_UseDrill:
+                self.gacha_flush_queue()
 
         return result
 
