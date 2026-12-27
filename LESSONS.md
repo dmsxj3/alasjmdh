@@ -43,6 +43,12 @@
 - **根因**：[资产模块](module/campaign/assets.py) 的 `OCR_COIN` 表示区域。若[战役状态模块](module/campaign/campaign_status.py) 直接导出这个区域，只在[建造模块](module/gacha/gacha_reward.py) 包装成 `Digit`，[船坞](module/shipyard/ui.py) 拿到的仍是区域。
 - **正确做法**：调整导出符号时先查所有导入方。战役内用 `OCR_COIN_AREA` 取区域，向建造和船坞导出 `OCR_COIN` 识别器。测试保留调用方的 `.ocr()` 和预处理，只替换模型输出，避免模拟对象掩盖类型错误。
 
+### 读数正确，切任务时却用了旧余额
+
+- **现象**：物资从 13,000 降到 9,000，设定低于 10,000 转主线，活动图仍继续。反向跨过阈值也能误切。
+- **根因**：[资源记录](module/log_res/log_res.py) 先写 `modified`，保存前 `data` 仍可能是上次读数。[战役入口](module/campaign/run.py) 和关卡还各有一份配置，关卡保存后入口的内存值也不会自动刷新。
+- **正确做法**：用当次采样值判断。离线测试分别构造两份配置，让旧值和新值从两个方向跨过阈值，检查真实调度调用顺序。另测一次保存前连续采样且末次回到初值的情况。
+
 ### 导入 `module.*` 会修改工作目录并在 `log/` 落日志文件
 - **现象**：离线校验脚本一旦 `import module.*`，哪怕只读资产定义，也会在仓库 `log/` 下新增当日日志文件（如 `python -` 时会生成 `log/2026-12-04_-.txt`，`python -c` 时为 `log/2026-12-04_-c.txt`）并打印 `START` 横幅。
 - **根因**：[module/logger.py](module/logger.py) 模块顶层会执行 `os.chdir(...)` 切换到仓库根目录，且当且仅当 `sys.modules` 里已有 `'pytest'` 时才跳过 `logger.set_file_logger()`；Python 的 `-B` 选项只禁用 `__pycache__`，不能阻止日志写盘。
