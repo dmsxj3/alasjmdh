@@ -37,6 +37,11 @@
 - **根因**：[module/base/button.py](module/base/button.py) 中 `Button.file` 是按当前 `server` 解析后的单条路径字符串，四服字典存在 `Button.raw_file` 中。
 - **正确做法**：校验多服映射请读取 `btn.raw_file[server]`。
 
+### 建造金币识别需要独立的 `Digit`
+- **现象**：`gacha_run()` 在读取金币时抛出 `AttributeError: 'Button' object has no attribute 'ocr'`，后续魔方数量和记录时间都没有写回。
+- **根因**：[战役状态模块](module/campaign/campaign_status.py) 保留 `OCR_COIN` 的 `Button` 区域，供 `_get_num()` 按画面颜色构造识别器。直接导入该符号只能拿到区域。
+- **正确做法**：在[建造模块](module/gacha/gacha_reward.py) 内用该区域构造 `Digit`，保留日服与其他服的字色差异。离线验证时只替换 OCR 模型输出，实际执行 `gacha_run()` 的金币读取和魔方写回，覆盖用券和消耗魔方两条路径。单测 `gacha_calculate()` 会漏掉读取阶段的异常。
+
 ### 导入 `module.*` 会修改工作目录并在 `log/` 落日志文件
 - **现象**：离线校验脚本一旦 `import module.*`，哪怕只读资产定义，也会在仓库 `log/` 下新增当日日志文件（如 `python -` 时会生成 `log/2026-12-04_-.txt`，`python -c` 时为 `log/2026-12-04_-c.txt`）并打印 `START` 横幅。
 - **根因**：[module/logger.py](module/logger.py) 模块顶层会执行 `os.chdir(...)` 切换到仓库根目录，且当且仅当 `sys.modules` 里已有 `'pytest'` 时才跳过 `logger.set_file_logger()`；Python 的 `-B` 选项只禁用 `__pycache__`，不能阻止日志写盘。
