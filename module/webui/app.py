@@ -722,7 +722,8 @@ class AlasGUI(Frame):
                 continue
 
             value = str(group['Value'])
-            if 'Limit' in group.keys():
+            # A balance can arrive before the first valid oil or coin limit.
+            if group.get('Limit'):
                 value_limit = f' / {group["Limit"]}'
                 value_total = ''
             elif 'Total' in group.keys():
