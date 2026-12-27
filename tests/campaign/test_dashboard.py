@@ -9,11 +9,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(Path.cwd()))
-    sys.modules.setdefault('pytest', None)
-    from module.webui.setting import State
+    from _offline_env import prepare_standalone
 
-    State.deploy_config = SimpleNamespace(UseOcrServer=False)
+    prepare_standalone()
 
 from module.campaign.run import CampaignRun
 from module.coalition.coalition import Coalition

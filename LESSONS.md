@@ -18,6 +18,12 @@
 - **根因**：项目内置 Python 3.7.6 未预装 `pytest` 且打包 `numpy==1.16.6`（`module/` 运行时代码仍兼容 3.7.6 / 1.16.6），而系统较新的 Python（如 3.14）缺少 `numpy`/`opencv-python`/`Pillow`/`PyYAML` 等 ALAS 运行依赖。
 - **正确做法**：语法可用 `toolkit\python.exe` 的 `compile()` 与 `json.load()` 校验，无 `pytest` 依赖的独立测试（如 [tests/base/test_decorator.py](tests/base/test_decorator.py)）可直接导入函数运行；纯 Python 等价验证遇到 `default_rng` 时仅在仓外临时脚本用 `np.random.RandomState(...).randint(...)` 替代，不修改上游测试源码。如需跑纯逻辑 `pytest` 套件，必须先请用户拍板是否允许安装，且若用 `pip --target` 装到临时隔离目录（不污染 `toolkit\`），必须钉版本 **`pytest<8`**（`7.4.x` 是最后支持 Python 3.7 的版本，`pytest>=8.0` 要求 Python `>=3.8`），绝不把缺失 `collection/` 的截图测试当成已通过。
 
+### 同一套 SciPy 在 Windows 桌面能用，打包应用启动的快检却报 DLL 加载失败
+
+- **现象**　内置 Python 3.7.6 从部分 Windows 打包应用启动时，导入 SciPy 1.4.1 的 `minpack2` 或 `_fblas` 报错。同一解释器从普通桌面启动可以通过相同测试。
+- **根因**　这版 SciPy 把自己的 `.libs` 追加到 `PATH`。继承应用包身份的进程按 [Windows 打包应用的 DLL 搜索顺序](https://learn.microsoft.com/en-us/windows/win32/dlls/dynamic-link-library-search-order) 查找依赖，默认不查 `PATH`。可用 `GetCurrentPackageFullName` 核对实际执行测试的 Python 子进程。
+- **正确做法**　从候选根目录运行 [快检](dev_tools/fork_check.py)。[独立测试入口](tests/campaign/_offline_env.py) 在每个受影响的子进程里临时指定随解释器安装的 SciPy 目录，导入后恢复。诊断日常挂机时另用普通桌面启动的解释器加载登录、委托及地图模块，避免只看 GUI 能否打开就判断依赖正常。
+
 ### Windows PowerShell 5.1 单行输出拆串与变量大小写不敏感陷阱
 - **现象**：在 PowerShell 5.1 中用 `$B = (& $git merge-base --all ...)` 接取仅 1 行输出后按 `$B[0]` 取值会得到首字符（如 `'e'`）；同一脚本中使用 `$t` 与 `$T` 时后者会静默覆盖前者。
 - **根因**：PowerShell 5.1 变量名不区分大小写，且外部命令仅输出 1 行时标准输出赋值为 `String` 而非数组，索引 `[0]` 会按字符切片。

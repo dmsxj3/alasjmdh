@@ -9,25 +9,14 @@ from unittest.mock import Mock, call, patch
 import numpy as np
 
 
-def prepare_standalone():
-    # The test file may live in dev while the working directory is a master candidate.
-    root = Path.cwd()
-    if not (root / 'module/campaign/campaign_status.py').is_file():
-        sys.exit('Run from the candidate repository root')
-    sys.path.insert(0, str(root))
-    sys.modules.setdefault('pytest', None)  # Suppress module.logger's file output.
-    from module.config import server
-    from module.webui.setting import State
+if __name__ == '__main__':
+    from _offline_env import prepare_standalone
 
-    State.deploy_config = SimpleNamespace(UseOcrServer=False)
+    root = prepare_standalone()
+    from module.config import server
     if len(sys.argv) != 2 or sys.argv[1] not in server.VALID_SERVER:
         sys.exit('Expected a server: cn, en, jp or tw')
     server.server = sys.argv.pop()  # Readers bind their language and colors at import time.
-    return root
-
-
-if __name__ == '__main__':
-    root = prepare_standalone()
 
 from module.campaign import assets, campaign_status
 from module.config import server
