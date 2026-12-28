@@ -24,6 +24,9 @@ else:
 
 OCR_SHOP_VOUCHER = Digit(SHOP_VOUCHER, letter=(255, 255, 255), name='OCR_SHOP_VOUCHER')
 
+OCR_DIMMED_GEMS = Digit(SHOP_GEMS, letter=(180, 171, 58), name='OCR_DIMMED_GEMS')
+
+
 class ShopStatus(UI):
     def status_get_gold_coins(self):
         """
@@ -38,7 +41,7 @@ class ShopStatus(UI):
         self.config.update()
         return amount
 
-    def status_get_gems(self):
+    def status_get_gems(self, dimmed=False):
         """
         Returns:
             int:
@@ -46,7 +49,8 @@ class ShopStatus(UI):
         Pages:
             in: page_shop, medal shop
         """
-        amount = OCR_SHOP_GEMS.ocr(self.device.image)
+        reader = OCR_DIMMED_GEMS if dimmed else OCR_SHOP_GEMS
+        amount = reader.ocr(self.device.image)
         LogRes(self.config).Gem = amount
         self.config.update()
         return amount

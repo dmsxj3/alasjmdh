@@ -62,6 +62,10 @@ class CampaignRun(CampaignEvent, ShopStatus):
 
         return True
 
+    def status_get_gems(self):
+        dimmed = self.config.SERVER == 'cn' and self._bar_dimmed(self._bar_color())
+        return super().status_get_gems(dimmed=dimmed)
+
     def triggered_stop_condition(self, oil_check=True):
         """
         Returns:

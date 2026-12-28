@@ -95,37 +95,27 @@ class CampaignStatus(UI):
         return _coin['Value']
 
     def _get_oil(self):
-        # Update offset
-        _ = self.appear(OCR_OIL_CHECK)
+        return self._get_num(OCR_OIL, 'OCR_OIL')
 
-        color = get_color(self.device.image, OCR_OIL_CHECK.button)
-        if color_similar(color, OCR_OIL_CHECK.color):
-            # Original color
-            if server.server != 'jp':
-                ocr = Digit(OCR_OIL, name='OCR_OIL', letter=(247, 247, 247), threshold=128)
-            else:
-                ocr = Digit(OCR_OIL, name='OCR_OIL', letter=(201, 201, 201), threshold=128)
-        elif color_similar(color, (59, 59, 64)):
-            # With black overlay
-            ocr = Digit(OCR_OIL, name='OCR_OIL', letter=(165, 165, 165), threshold=128)
-        else:
-            logger.warning(f'Unexpected OCR_OIL_CHECK color')
-            ocr = Digit(OCR_OIL, name='OCR_OIL', letter=(247, 247, 247), threshold=128)
+    def _bar_color(self):
+        self.appear(OCR_OIL_CHECK)
+        return get_color(self.device.image, OCR_OIL_CHECK.button)
 
-        return ocr.ocr(self.device.image)
+    @staticmethod
+    def _bar_dimmed(color):
+        # Some CN maps have a darker overlay than the usual blue-grey mask.
+        return color_similar(color, (59, 59, 64)) or (
+            server.server == 'cn' and color_similar(color, (50, 50, 50), threshold=5))
 
     def _get_num(self, _button, name):
-        # Update offset
-        _ = self.appear(OCR_OIL_CHECK)
-
-        color = get_color(self.device.image, OCR_OIL_CHECK.button)
+        color = self._bar_color()
         if color_similar(color, OCR_OIL_CHECK.color):
             # Original color
             if server.server != 'jp':
                 ocr = Digit(_button, name=name, letter=(247, 247, 247), threshold=128)
             else:
                 ocr = Digit(_button, name=name, letter=(201, 201, 201), threshold=128)
-        elif color_similar(color, (59, 59, 64)):
+        elif self._bar_dimmed(color):
             # With black overlay
             ocr = Digit(_button, name=name, letter=(165, 165, 165), threshold=128)
         else:
