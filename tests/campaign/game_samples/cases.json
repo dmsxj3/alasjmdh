@@ -50,5 +50,214 @@
     "expected": {
       "YellowCoin": 5052
     }
+  },
+  "shipyard_main_six_digits": {
+    "scene": "main_white",
+    "expected": {
+      "Coin": 139589
+    }
+  },
+  "shipyard_ix_max": {
+    "scene": "shipyard_dev",
+    "expected": {
+      "BP1": 33,
+      "BP2": 3,
+      "BP3": 5,
+      "BP4": 29,
+      "BP5": 6,
+      "Selected": 0,
+      "Blocked": 1
+    }
+  },
+  "shipyard_ix_choose_one": {
+    "scene": "shipyard_dev",
+    "expected": {
+      "BP1": 33,
+      "BP2": 3,
+      "BP3": 5,
+      "BP4": 29,
+      "BP5": 6,
+      "Selected": 1,
+      "Blocked": 0
+    }
+  },
+  "shipyard_ix_after_one": {
+    "scene": "shipyard_dev",
+    "expected": {
+      "BP1": 33,
+      "BP2": 3,
+      "BP3": 4,
+      "BP4": 29,
+      "BP5": 6,
+      "Selected": 0,
+      "Blocked": 0
+    }
+  },
+  "shipyard_i_six_zeroes": {
+    "scene": "shipyard_entry",
+    "expected": {
+      "BP1": 0,
+      "BP2": 0,
+      "BP3": 0,
+      "BP4": 0,
+      "BP5": 0,
+      "BP6": 0
+    }
+  },
+  "shipyard_i_fate_wide": {
+    "scene": "shipyard_fate",
+    "expected": {
+      "BP1": 0,
+      "BP2": 0,
+      "BP3": 0,
+      "BP4": 0,
+      "BP5": 0,
+      "BP6": 0,
+      "Selected": 0,
+      "Blocked": 1
+    }
+  },
+  "shipyard_vii_fate_max": {
+    "scene": "shipyard_fate",
+    "expected": {
+      "BP1": 0,
+      "BP2": 0,
+      "BP3": 33,
+      "BP4": 31,
+      "BP5": 0,
+      "Selected": 0,
+      "Blocked": 1
+    }
+  },
+  "shipyard_viii_entry": {
+    "scene": "shipyard_entry",
+    "expected": {
+      "BP1": 65,
+      "BP2": 4,
+      "BP3": 0,
+      "BP4": 65,
+      "BP5": 2
+    }
+  },
+  "shipyard_viii_level_gate": {
+    "scene": "shipyard_fate",
+    "expected": {
+      "BP1": 65,
+      "BP2": 4,
+      "BP3": 0,
+      "BP4": 65,
+      "BP5": 2,
+      "Selected": 0,
+      "Blocked": 1
+    }
+  },
+  "shipyard_main_five_digits": {
+    "scene": "main_white",
+    "expected": {
+      "Coin": 53949
+    }
+  },
+  "build_event": {
+    "scene": "build",
+    "expected": {
+      "BuildCoin": 53949,
+      "Cube": 547,
+      "Pool": 1,
+      "Pools": 4
+    }
+  },
+  "build_count_one": {
+    "scene": "build_count",
+    "expected": {
+      "Count": 1
+    }
+  },
+  "build_count_ten": {
+    "scene": "build_count",
+    "expected": {
+      "Count": 10
+    }
+  },
+  "build_light": {
+    "scene": "build",
+    "expected": {
+      "BuildCoin": 53949,
+      "Cube": 547,
+      "Pool": 2,
+      "Pools": 4
+    }
+  },
+  "build_heavy": {
+    "scene": "build",
+    "expected": {
+      "BuildCoin": 53949,
+      "Cube": 547,
+      "Pool": 3,
+      "Pools": 4
+    }
+  },
+  "build_special": {
+    "scene": "build",
+    "expected": {
+      "BuildCoin": 53949,
+      "Cube": 547,
+      "Pool": 4,
+      "Pools": 4
+    }
+  },
+  "build_empty_queue": {
+    "scene": "build_queue",
+    "expected": {
+      "Empty": 1,
+      "Tab": 2,
+      "Tabs": 4
+    }
+  },
+  "campaign_chapter_sixteen": {
+    "scene": "campaign",
+    "expected": {
+      "Oil": 11224,
+      "OilLimit": 12800,
+      "Coin": 53949,
+      "CoinLimit": 76800,
+      "Gem": 167
+    }
+  },
+  "event_pt_zero": {
+    "scene": "event",
+    "expected": {
+      "Pt": 0
+    }
+  },
+  "shop_general": {
+    "scene": "shop",
+    "expected": {
+      "Coin": 53949,
+      "Gem": 167
+    }
+  },
+  "shop_merit": {
+    "scene": "shop_merit",
+    "expected": {
+      "Merit": 6960
+    }
+  },
+  "shop_guild": {
+    "scene": "shop_guild",
+    "expected": {
+      "GuildCoin": 5196
+    }
+  },
+  "shop_core": {
+    "scene": "shop_core",
+    "expected": {
+      "Core": 700
+    }
+  },
+  "shop_medal": {
+    "scene": "shop_medal",
+    "expected": {
+      "Medal": 2123
+    }
   }
 }

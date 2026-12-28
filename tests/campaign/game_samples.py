@@ -10,13 +10,27 @@ LIBRARY = Path(__file__).resolve().parent / 'game_samples'
 SIZE = (1280, 720)
 # Fixed rectangles from reviewed screenshots, independent of candidate button definitions.
 BAR = [(561, 19, 602, 55), (605, 0, 741, 54), (803, 0, 948, 54)]
+SHIPYARD = [(2, 114, 97, 157), (916, 116, 1034, 151), (1035, 141, 1280, 194)]
+SHIPYARD += [(x, 687, x + 47, 719) for x in range(323, 1279, 181)]
+SHOP_BALANCE = [(935, 156, 1060, 191)]
 REGIONS = {
     'campaign': BAR + [(1032, 20, 1136, 54)],
     'masked': BAR + [(1032, 20, 1136, 54)],
     'event': [(1192, 105, 1280, 135)],
-    'build': [(810, 19, 930, 55), (848, 99, 944, 141)],
+    'build': [(115, 10, 182, 46), (810, 19, 930, 55), (848, 99, 944, 141),
+              (1027, 598, 1229, 661)] + [(x, 611, x + 78, 670) for x in (258, 467, 676, 885)],
+    'build_count': [(506, 243, 861, 301)],
+    'build_queue': [(631, 354, 708, 418), (1112, 91, 1270, 151)]
+                   + [(18, y, 84, y + 85) for y in (124, 222, 320, 418)],
     'main_white': [(707, 20, 787, 53), (1115, 514, 1204, 572)],
-    'shop': [(966, 160, 1058, 193)],
+    'shipyard_dev': SHIPYARD + [(1024, 421, 1278, 470)],
+    'shipyard_entry': SHIPYARD + [(935, 501, 1043, 538)],
+    'shipyard_fate': SHIPYARD + [(1000, 445, 1278, 493)],
+    'shop': SHOP_BALANCE + [(1032, 20, 1136, 54)],
+    'shop_merit': SHOP_BALANCE,
+    'shop_guild': SHOP_BALANCE,
+    'shop_medal': SHOP_BALANCE,
+    'shop_core': SHOP_BALANCE,
     'yellow': [(1034, 23, 1132, 52)],
     'action': [(884, 214, 956, 247)] + [(x, 359, x + 78, 391) for x in (362, 535, 708, 881)],
 }

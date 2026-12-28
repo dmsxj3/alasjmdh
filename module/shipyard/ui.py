@@ -1,3 +1,5 @@
+import cv2
+
 from module.base.decorator import cached_property
 from module.base.timer import Timer
 from module.base.utils import area_pad
@@ -22,6 +24,21 @@ class ShipyardNavbar(Navbar):
 
 
 class ShipyardUI(UI):
+    def _shipyard_fate_level_locked(self):
+        button = SHIPYARD_LEVEL_NOT_ENOUGH_FATE
+        if self.appear(button, offset=(20, 20)):
+            return True
+        if self.config.SERVER != 'cn' or not self.appear(SHIPYARD_IN_FATE, offset=(20, 20)):
+            return False
+        # The CN level warning still starts with "UNLOCKED", but the spacing
+        # changed. Require both the matching prefix and the red level text below.
+        if not self.image_color_count((1020, 175, 1190, 202), color=(200, 50, 30), threshold=40, count=100):
+            return False
+        region = self.image_crop(area_pad(button.area, pad=-20), copy=False)
+        button.ensure_template()
+        scores = cv2.matchTemplate(region, button.image[:, :48], cv2.TM_CCOEFF_NORMED)
+        return cv2.minMaxLoc(scores)[1] > 0.85
+
     def _shipyard_cannot_strengthen(self):
         """
         Shorthand for appear if a ship can no longer
@@ -33,7 +50,7 @@ class ShipyardUI(UI):
         """
         if self.appear(SHIPYARD_PROGRESS_DEV, offset=(20, 20)) \
                 or self.appear(SHIPYARD_PROGRESS_FATE, offset=(20, 20)) \
-                or self.appear(SHIPYARD_LEVEL_NOT_ENOUGH_FATE, offset=(20, 20)) \
+                or self._shipyard_fate_level_locked() \
                 or self.appear(SHIPYARD_LEVEL_NOT_ENOUGH_DEV, offset=(20, 20)):
             logger.info('Ship at full strength for current level, '
                         'no more BPs can be consumed')
