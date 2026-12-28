@@ -23,7 +23,7 @@
 - **现象**　内置 Python 3.7.6 从部分 Windows 打包应用启动时，导入 SciPy 1.4.1 的 `minpack2` 或 `_fblas` 报错。同一解释器从普通桌面启动可以通过相同测试。
 - **根因**　这版 SciPy 把自己的 `.libs` 追加到 `PATH`。继承应用包身份的进程按 [Windows 打包应用的 DLL 搜索顺序](https://learn.microsoft.com/en-us/windows/win32/dlls/dynamic-link-library-search-order) 查找依赖，默认不查 `PATH`。可用 `GetCurrentPackageFullName` 核对实际执行测试的 Python 子进程。
 - **正确做法**　从候选根目录运行 [快检](dev_tools/fork_check.py)。[独立测试入口](tests/campaign/_offline_env.py) 在每个受影响的子进程里临时指定随解释器安装的 SciPy 目录，导入后恢复。诊断日常挂机时另用普通桌面启动的解释器加载登录、委托及地图模块，避免只看 GUI 能否打开就判断依赖正常。
-- **实图 OCR**　快检使用模拟读数，首次加载真实模型还会导入 MXNet。内置 MXNet 也依赖 `PATH` 查找同目录的 DLL。若在上述打包进程中复现 `WinError 126`，可在独立测试进程中临时指定该解释器的 `Lib/site-packages/mxnet` 目录，导入 `mxnet` 后立即恢复原 DLL 搜索目录。不要改系统环境或挂机配置。
+- **实图 OCR**　真实模型还会加载 MXNet。其 DLL 也依赖 `PATH`，同一打包环境能触发 `WinError 126`。实图回放入口在受影响的测试进程中临时指定内置 `mxnet` 目录，导入后恢复。无需修改系统或挂机配置。
 
 ### Windows PowerShell 5.1 单行输出拆串与变量大小写不敏感陷阱
 - **现象**：在 PowerShell 5.1 中用 `$B = (& $git merge-base --all ...)` 接取仅 1 行输出后按 `$B[0]` 取值会得到首字符（如 `'e'`）；同一脚本中使用 `$t` 与 `$T` 时后者会静默覆盖前者。
@@ -66,7 +66,7 @@
 - **根因**：CSS 属性子串选择器 `*=` 会匹配包含 `--dashboard-help--` 的任意字符串，因此三连字符写法实际命中该规则。
 - **正确做法**：核查 `UI` 项时以实际 CSS 规则 `--dashboard-help--`、`--dashboard-limit--`、`--dashboard-value--`、`--dashboard-total--` 和 `#pywebio-scope-dashboard` 为准，勿顺手重改现有样式字符串以免制造无关 diff。
 
-### 离线测试 `refresh_mod_handler_state` 不可用 `SimpleNamespace` 充当实例
-- **现象**：[module/webui/app.py](module/webui/app.py) 的 `refresh_mod_handler_state` 会对 `self.__class__` 设置 `_mod_state_cache`；若离线测试传入 `types.SimpleNamespace()`，会因内置类型禁止动态设属性而抛出 `TypeError` 并被吞成 `icon_unknown`。
-- **根因**：`SimpleNamespace` 是 C 实现的内置类型，不支持对其类本身 `setattr(SimpleNamespace, ...)`。
-- **正确做法**：做 `MOD-CFG` 离线桩测试时应自定义 Python 类（如 `class DummyGui: ...`）并在每次断言前重置 `_mod_state_cache`，同时覆盖正常/离线/未配置分支，防止异常掩盖真实逻辑。
+### 合成的遮罩颜色漏掉了真实读数错误
+- **现象**　四服模拟测试全部通过，国服实图 `dimmed_bar` 的 12402 油、53501 物资和 952 钻却都读成 0，另一张图的 17 钻也读成 0。
+- **根因**　较深遮罩下油图标的灰度接近 49，旧分支只覆盖了较亮的一档。钻石仍按明亮的黄色识别。模拟模型直接返回指定数字，无法证明真实字形可读。
+- **正确做法**　从同一帧选取色方案，保留明亮画面与真实 0 作对照。用[实图回放](tests/campaign/test_game_samples.py)分别跑原基线和候选，预期数值由人读图确定。

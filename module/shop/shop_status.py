@@ -24,6 +24,9 @@ else:
 
 OCR_SHOP_VOUCHER = Digit(SHOP_VOUCHER, letter=(255, 255, 255), name='OCR_SHOP_VOUCHER')
 
+OCR_DIMMED_GEMS = Digit(SHOP_GEMS, letter=(180, 171, 58), name='OCR_DIMMED_GEMS')
+
+
 class ShopStatus(UI):
     def status_get_gold_coins(self):
         """
@@ -34,11 +37,11 @@ class ShopStatus(UI):
             in:
         """
         amount = OCR_SHOP_GOLD_COINS.ocr(self.device.image)
-        LogRes(self.config).Coin = amount
+        LogRes(self.config, 'Shop', OCR_SHOP_GOLD_COINS).Coin = amount
         self.config.update()
         return amount
 
-    def status_get_gems(self):
+    def status_get_gems(self, reader=None):
         """
         Returns:
             int:
@@ -46,8 +49,10 @@ class ShopStatus(UI):
         Pages:
             in: page_shop, medal shop
         """
-        amount = OCR_SHOP_GEMS.ocr(self.device.image)
-        LogRes(self.config).Gem = amount
+        source = 'Campaign' if reader is not None else 'Shop'
+        reader = reader or OCR_SHOP_GEMS
+        amount = reader.ocr(self.device.image)
+        LogRes(self.config, source, reader).Gem = amount
         self.config.update()
         return amount
 
@@ -60,7 +65,7 @@ class ShopStatus(UI):
             in: page_shop, medal shop
         """
         amount = OCR_SHOP_MEDAL.ocr(self.device.image)
-        LogRes(self.config).Medal = amount
+        LogRes(self.config, 'Shop', OCR_SHOP_MEDAL).Medal = amount
         self.config.update()
         return amount
 
@@ -73,7 +78,7 @@ class ShopStatus(UI):
             in: page_shop, merit shop
         """
         amount = OCR_SHOP_MERIT.ocr(self.device.image)
-        LogRes(self.config).Merit = amount
+        LogRes(self.config, 'Shop', OCR_SHOP_MERIT).Merit = amount
         self.config.update()
         return amount
 
@@ -86,7 +91,7 @@ class ShopStatus(UI):
             in: page_shop, guild shop
         """
         amount = OCR_SHOP_GUILD_COINS.ocr(self.device.image)
-        LogRes(self.config).GuildCoin = amount
+        LogRes(self.config, 'Shop', OCR_SHOP_GUILD_COINS).GuildCoin = amount
         self.config.update()
         return amount
 
@@ -99,7 +104,7 @@ class ShopStatus(UI):
             in: page_shop, core shop
         """
         amount = OCR_SHOP_CORE.ocr(self.device.image)
-        LogRes(self.config).Core = amount
+        LogRes(self.config, 'Shop', OCR_SHOP_CORE).Core = amount
         self.config.update()
         return amount
 

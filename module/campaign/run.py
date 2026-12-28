@@ -5,7 +5,7 @@ import random
 
 from module.campaign.campaign_base import CampaignBase
 from module.campaign.campaign_event import CampaignEvent
-from module.shop.shop_status import ShopStatus
+from module.shop.shop_status import ShopStatus, OCR_SHOP_GEMS, OCR_DIMMED_GEMS
 from module.campaign.campaign_ui import MODE_SWITCH_1
 from module.config.config import AzurLaneConfig
 from module.exception import CampaignEnd, RequestHumanTakeover, ScriptEnd
@@ -61,6 +61,12 @@ class CampaignRun(CampaignEvent, ShopStatus):
         self.stage = '-'.join(name.split('_')[1:3]) if folder.startswith('campaign_') else name
 
         return True
+
+    def status_get_gems(self):
+        reader = OCR_SHOP_GEMS
+        if self.config.SERVER == 'cn' and self._bar_dimmed(self._bar_color()):
+            reader = OCR_DIMMED_GEMS
+        return super().status_get_gems(reader=reader)
 
     def triggered_stop_condition(self, oil_check=True):
         """

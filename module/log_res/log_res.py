@@ -1,7 +1,20 @@
+import os
+from datetime import datetime
+from queue import Full
+from typing import NamedTuple
+
 from cached_property import cached_property
 from module.logger import logger
 from module.config.deep import deep_get
-from datetime import datetime
+
+
+class ResourceSample(NamedTuple):
+    pid: int
+    group: str
+    amount: int
+    when: datetime
+    source: str
+    estimated: bool
 
 
 class LogRes:
@@ -10,12 +23,35 @@ class LogRes:
     Logres(AzurLaneConfig).<res_name>=resource_value:int
     OR  ={'Value:int, 'Limit/Total':int}:dict
     """
-    YellowCoin: list
+    # Set only in a WebUI worker. No sockets or files for standalone tasks.
+    _queue = None
+    _instance = None
 
-    def __init__(self, config):
-        self.__dict__['config'] = config
+    @classmethod
+    def bind_worker(cls, config_name, queue):
+        cls._instance = config_name
+        cls._queue = queue
+
+    def __init__(self, config, source=None, reader=None):
+        self.__dict__.update(config=config, source=source, valid=getattr(reader, 'first_result_valid', True),
+                             sampled_at=datetime.now().replace(microsecond=0))
+
+    def _publish(self, group, amount, estimated):
+        if self._queue is None or not self.source or getattr(self.config, 'config_name', None) != self._instance:
+            return
+        try:
+            self._queue.put_nowait(ResourceSample(os.getpid(), group, int(amount),
+                                                   self.sampled_at, self.source, estimated))
+        except (OSError, EOFError, Full, ValueError, TypeError):
+            # Losing the GUI must not interrupt a task or trigger another config write.
+            pass
 
     def __setattr__(self, key, value):
+        self.record(key, value)
+
+    def record(self, key, value, estimated=False):
+        if self.valid is False:
+            return
         if key in self.groups:
             _key_group = f'Dashboard.{key}'
             original = deep_get(self.config.data, keys=_key_group)
@@ -31,6 +67,9 @@ class LogRes:
                     _key_time = _key_group + f'.Record'
                     _time = datetime.now().replace(microsecond=0)
                     self.config.modified[_key_time] = _time
+                # Same value: refresh the observation in memory, leave Record and disk alone.
+                if 'Value' in value:
+                    self._publish(key, value['Value'], estimated)
         else:
             logger.info('No such resource on dashboard')
             super().__setattr__(key, value)

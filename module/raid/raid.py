@@ -424,12 +424,13 @@ class Raid(MapOperation, RaidCombat, CampaignEvent):
                 pt = ocr.ocr(self.device.image)
                 if timeout.reached():
                     logger.warning('Wait PT timeout, assume it is')
-                    LogRes(self.config).Pt = pt
+                    # The timeout value may still be the loading placeholder.
+                    LogRes(self.config, reader=ocr).Pt = pt
                     return pt
                 if pt in [70000, 70001]:
                     continue
                 else:
-                    LogRes(self.config).Pt = pt
+                    LogRes(self.config, 'Raid', ocr).Pt = pt
                     return pt
         else:
             logger.info(f'Raid {self.config.Campaign_Event} does not support PT ocr, skip')

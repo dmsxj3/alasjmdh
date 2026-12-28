@@ -299,6 +299,7 @@ class RewardGacha(GachaUI, Retirement):
         # OCR Gold and Cubes
         self.build_coin_count = OCR_COIN.ocr(self.device.image)
         self.build_cube_count = OCR_BUILD_CUBE_COUNT.ocr(self.device.image)
+        cube_sample = LogRes(self.config, 'Build', OCR_BUILD_CUBE_COUNT)
 
         # Transition to appropriate target construction pool
         # Returns appropriate costs for gacha as well
@@ -340,7 +341,7 @@ class RewardGacha(GachaUI, Retirement):
 
             # Write once, after the last order decision and before using drills.
             if use_cubes:
-                LogRes(self.config).Cube = self.build_cube_count
+                cube_sample.record('Cube', self.build_cube_count, estimated=bool(prepared and buy_count))
                 self.config.update()
             if prepared and self.config.Gacha_UseDrill:
                 self.gacha_flush_queue()

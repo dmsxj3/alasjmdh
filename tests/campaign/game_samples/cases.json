@@ -1,0 +1,54 @@
+{
+  "oil_over_limit": {
+    "scene": "campaign",
+    "expected": {
+      "Oil": 10938,
+      "OilLimit": 10900,
+      "Coin": 9445,
+      "CoinLimit": 65400,
+      "Gem": 787
+    }
+  },
+  "dimmed_bar": {
+    "scene": "masked",
+    "expected": {
+      "Oil": 12402,
+      "OilLimit": 12200,
+      "Coin": 53501,
+      "CoinLimit": 73200,
+      "Gem": 952
+    }
+  },
+  "zero_gems": {
+    "scene": "campaign",
+    "expected": {
+      "Oil": 9030,
+      "OilLimit": 12500,
+      "Coin": 83923,
+      "CoinLimit": 75000,
+      "Gem": 0
+    }
+  },
+  "two_digit_gems": {
+    "scene": "masked",
+    "expected": {
+      "Oil": 12949,
+      "OilLimit": 12600,
+      "Coin": 14487,
+      "CoinLimit": 75600,
+      "Gem": 17
+    }
+  },
+  "six_digit_tokens": {
+    "scene": "yellow",
+    "expected": {
+      "YellowCoin": 418327
+    }
+  },
+  "short_tokens": {
+    "scene": "yellow",
+    "expected": {
+      "YellowCoin": 5052
+    }
+  }
+}

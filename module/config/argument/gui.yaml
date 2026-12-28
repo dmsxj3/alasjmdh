@@ -56,6 +56,9 @@ Overview:
   MonthsAgo:
   YearsAgo:
   NoData:
+  Changed:
+  Observed:
+  Estimated:
   Oil:
   Coin:
   Gem:
@@ -73,6 +76,36 @@ Overview:
   Pending:
   Waiting:
   NoTask:
+
+ResourceSource:
+  Campaign:
+  Event:
+  Build:
+  Shop:
+  ActionPoint:
+  OpSi:
+  Raid:
+  Coalition:
+
+DeviceStatus:
+  Refresh:
+  Auto:
+  Online:
+  Offline:
+  Multiple:
+  NoDevice:
+  AdbError:
+  Foreground:
+  Background:
+  Stopped:
+  GameUnknown:
+  Unconfigured:
+  InvalidConfig:
+  ReadFailed:
+  ParseFailed:
+  NoMatch:
+  Timeout:
+  Error:
 
 AddAlas:
   PopupTitle:

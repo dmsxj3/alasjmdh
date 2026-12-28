@@ -141,6 +141,8 @@ class TestBalancer(unittest.TestCase):
         obj.run_limit = 0
         obj.run_count = 1
         obj.get_oil = Mock(return_value=8000)
+        obj.config.SERVER = 'cn'
+        obj._bar_color = Mock(return_value=(82, 82, 82))
         obj._get_num = Mock(side_effect=[new, 111600])
         obj.campaign = SimpleNamespace(auto_search_oil_limit_triggered=False,
                                        auto_search_coin_limit_triggered=False,

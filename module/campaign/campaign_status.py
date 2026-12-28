@@ -57,7 +57,7 @@ class CampaignStatus(UI):
         if res:
             pt = int(res.group(1))
             logger.attr('Event_PT', pt)
-            LogRes(self.config).Pt = pt
+            LogRes(self.config, 'Event').Pt = pt
         else:
             logger.warning(f'Invalid pt result: {pt}')
             pt = 0
@@ -88,50 +88,42 @@ class CampaignStatus(UI):
             }
             if _coin['Value'] >= 100:
                 break
-        LogRes(self.config).Coin = _coin
+        LogRes(self.config, 'Campaign', getattr(self, '_balance_reader', None)).Coin = _coin
         if update:
             self.config.update()
 
         return _coin['Value']
 
     def _get_oil(self):
-        # Update offset
-        _ = self.appear(OCR_OIL_CHECK)
+        return self._get_num(OCR_OIL, 'OCR_OIL')
 
-        color = get_color(self.device.image, OCR_OIL_CHECK.button)
-        if color_similar(color, OCR_OIL_CHECK.color):
-            # Original color
-            if server.server != 'jp':
-                ocr = Digit(OCR_OIL, name='OCR_OIL', letter=(247, 247, 247), threshold=128)
-            else:
-                ocr = Digit(OCR_OIL, name='OCR_OIL', letter=(201, 201, 201), threshold=128)
-        elif color_similar(color, (59, 59, 64)):
-            # With black overlay
-            ocr = Digit(OCR_OIL, name='OCR_OIL', letter=(165, 165, 165), threshold=128)
-        else:
-            logger.warning(f'Unexpected OCR_OIL_CHECK color')
-            ocr = Digit(OCR_OIL, name='OCR_OIL', letter=(247, 247, 247), threshold=128)
+    def _bar_color(self):
+        self.appear(OCR_OIL_CHECK)
+        return get_color(self.device.image, OCR_OIL_CHECK.button)
 
-        return ocr.ocr(self.device.image)
+    @staticmethod
+    def _bar_dimmed(color):
+        # A second CN overlay dims the oil icon from 82 to about 49.
+        return color_similar(color, (59, 59, 64)) or (
+            server.server == 'cn' and color_similar(color, (50, 50, 50), threshold=5))
 
     def _get_num(self, _button, name):
-        # Update offset
-        _ = self.appear(OCR_OIL_CHECK)
-
-        color = get_color(self.device.image, OCR_OIL_CHECK.button)
+        color = self._bar_color()
         if color_similar(color, OCR_OIL_CHECK.color):
             # Original color
             if server.server != 'jp':
                 ocr = Digit(_button, name=name, letter=(247, 247, 247), threshold=128)
             else:
                 ocr = Digit(_button, name=name, letter=(201, 201, 201), threshold=128)
-        elif color_similar(color, (59, 59, 64)):
+        elif self._bar_dimmed(color):
             # With black overlay
             ocr = Digit(_button, name=name, letter=(165, 165, 165), threshold=128)
         else:
             logger.warning(f'Unexpected OCR_OIL_CHECK color')
             ocr = Digit(_button, name=name, letter=(247, 247, 247), threshold=128)
 
+        if _button is OCR_OIL or _button is OCR_COIN_AREA:
+            self._balance_reader = ocr
         return ocr.ocr(self.device.image)
 
     def get_oil(self, skip_first_screenshot=True, update=False):
@@ -161,7 +153,7 @@ class CampaignStatus(UI):
             }
             if _oil['Value'] >= 100:
                 break
-        LogRes(self.config).Oil = _oil
+        LogRes(self.config, 'Campaign', getattr(self, '_balance_reader', None)).Oil = _oil
         if update:
             self.config.update()
 

@@ -100,6 +100,9 @@ class Ocr:
 
         result_list = self.cnocr.atomic_ocr_for_single_lines(image_list, self.alphabet)
         result_list = [''.join(result) for result in result_list]
+        # Digit maps both a blank crop and "0" to zero. Dashboard readers use the
+        # first region, including oil in the four-item action point panel.
+        self.first_result_valid = bool(result_list and result_list[0])
         result_list = [self.after_process(result) for result in result_list]
 
         if len(self.buttons) == 1:

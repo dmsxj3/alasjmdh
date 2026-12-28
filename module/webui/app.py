@@ -349,65 +349,72 @@ class AlasGUI(Frame):
             logger.warning(f"Set group {task}: nothing rendered, "
                            f"args={'ok' if self.ALAS_ARGS.get(task) else 'MISSING'}")
 
-    def refresh_mod_handler_state(self, config, task: str) -> None:
-        """
-        打开「悬浮窗倍率控制」页面时，把设备上真实的倍率状态填进只读状态栏。
-
-        为什么不用 ModHandler / Device：
-          webui 进程为了省内存把 PIL 换成了假模块，只要碰到 module.device 的导入链
-          就会 `cannot import name 'ImageDraw' from 'PIL'`（试过换回真 PIL 也不稳，
-          因为残缺模块已经进了 sys.modules）。而读配置只需要一句
-          `adb shell su -c cat <prefs>`，没必要把截图/控制栈拉进来。
-          所以这里直接用 ModPrefs 的纯 adb 只读通道，全程不 import PIL。
-        """
+    def refresh_mod_handler_state(self, config, task: str, force=False) -> None:
+        """Read the target without creating a Device or importing the OCR stack."""
         if task != "ModHandler":
             return
-
-        # ★ 简单节流：describe_state_readonly 里有 subprocess（adb devices +
-        #   adb shell su cat），设备掉线时最坏 30s+30s，而 webui 每次重渲染都会
-        #   调到这里 —— 同步阻塞渲染线程。5 秒内同实例直接复用上一次结果。
-        import time as _time
-        now = _time.time()
-        serial = deep_get(config, 'Alas.Emulator.Serial', default=None)
-        cache_key = (self.alas_name, self.alas_mod, serial, *(
-            deep_get(config, f'ModHandler.ModHandler.{key}')
-            for key in ('PackageName', 'PrefsFile', 'OffKeys', 'OnKeys')
+        values = deep_get(config, 'ModHandler.ModHandler')
+        serial = str(deep_get(config, 'Alas.Emulator.Serial') or 'auto').strip() or 'auto'
+        if not isinstance(values, dict):
+            self._mod_state_cache = None
+            self._device_status = dict(option='unknown', reason='InvalidConfig', serial=serial,
+                                       checked=datetime.now().strftime('%H:%M:%S'))
+            return
+        key = (self.alas_name, self.alas_mod, serial, *(
+            values.get(field) for field in ('PackageName', 'PrefsFile', 'OffKeys', 'OnKeys')
         ))
-        cache = getattr(self.__class__, '_mod_state_cache', None)
-        if cache and cache[2] == cache_key and now - cache[0] < 5:
+        cache = getattr(self, '_mod_state_cache', None)
+        # Auto selection may change without a config edit.
+        if not force and serial != 'auto' and cache and cache[2] == key and time.monotonic() - cache[0] < 5:
             info = cache[1]
         else:
-            info = None
             try:
-                from module.config.deep import deep_get as _deep_get
                 from module.mod_handler.mod_prefs import describe_state_readonly
 
-                # 诊断用：把「GUI 认为当前是哪个实例」和「读到的 key」一并落日志。
-                # 页面显示"尚未配置"时，这一行能直接区分是选错实例还是配置真的为空。
-                _raw_off = _deep_get(config, ["ModHandler", "ModHandler", "OffKeys"], default=None)
-                _raw_on = _deep_get(config, ["ModHandler", "ModHandler", "OnKeys"], default=None)
-                logger.info(f"ModHandler read: instance={self.alas_name!r} mod={self.alas_mod!r} "
-                            f"OffKeys={_raw_off!r} OnKeys={_raw_on!r}")
+                info = describe_state_readonly(config, inspect_game=True)
+            except Exception as exc:
+                logger.warning(f'Failed to read modifier state: {type(exc).__name__}')
+                info = dict(option='unknown', reason='Error', serial=serial)
+            info['checked'] = datetime.now().strftime('%H:%M:%S')
+            self._mod_state_cache = (time.monotonic(), info, key)
+        self._device_status = info
+        values['CurrentState'] = {
+            'on': 'icon_on',
+            'off': 'icon_off',
+            'unconfigured': 'icon_unconfigured',
+        }.get(info['option'], 'icon_unknown')
 
-                info = describe_state_readonly(config)
-                if info.get("option") == "unknown" and serial:
-                    info["detail"] = f'{info.get("detail", "")}（Emulator.Serial={serial}）'
-                setattr(self.__class__, '_mod_state_cache', (now, info, cache_key))
-            except Exception as e:
-                logger.warning(f"Failed to read modifier state: {type(e).__name__}: {e}")
-                info = {"option": "unknown", "detail": f"读取失败: {type(e).__name__}: {e}"}
+    def _device_panel(self, kwargs):
+        """Refresh only the read-only area, keeping pending edits in the rest of the form."""
+        name, mod = self.alas_name, self.alas_mod
 
-        values = deep_get(config, ["ModHandler", "ModHandler"], default=None)
-        if not isinstance(values, dict):
-            logger.warning("ModHandler config section missing, status bar not filled")
-            return
-        state = info.get("option", "unknown")
-        values["CurrentState"] = {
-            "on": "icon_on",
-            "off": "icon_off",
-            "unconfigured": "icon_unconfigured",
-        }.get(state, "icon_unknown")
-        logger.info(f"ModHandler status bar: {values['CurrentState']} ({info.get('detail', '')})")
+        def content():
+            info = self._device_status
+            serial = info['serial']
+            parts = [t('Gui.DeviceStatus.Auto') if serial == 'auto' else serial]
+            if info.get('online'):
+                parts.append(t('Gui.DeviceStatus.Online'))
+            if info.get('game'):
+                parts.append(t('Gui.DeviceStatus.' + info['game']))
+            parts.append(info['checked'])
+            help_text = ' · '.join(parts)
+            if info.get('reason'):
+                help_text += '\n' + t('Gui.DeviceStatus.' + info['reason'])
+            state = put_output(dict(kwargs, help=help_text))
+            return put_column([state, put_button(t('Gui.DeviceStatus.Refresh'), onclick=refresh,
+                                                small=True, color='secondary')])
+
+        def refresh():
+            if (name, mod) != (self.alas_name, self.alas_mod):
+                return
+            config = self.alas_config.read_file(name)
+            self.refresh_mod_handler_state(config, 'ModHandler', force=True)
+            if (name, mod) == (self.alas_name, self.alas_mod):
+                kwargs['value'] = deep_get(config, 'ModHandler.ModHandler.CurrentState', 'icon_unknown')
+                with use_scope('device_status', clear=True):
+                    content().show()
+
+        return put_scope('device_status', [content()])
 
     @use_scope("groups")
     def set_group(self, group, arg_dict, config, task):
@@ -473,7 +480,10 @@ class AlasGUI(Frame):
             # Invalid feedback
             output_kwargs["invalid_feedback"] = t("Gui.Text.InvalidFeedBack", value)
 
-            o = put_output(output_kwargs)
+            if task == group_name == 'ModHandler' and arg_name == 'CurrentState':
+                o = self._device_panel(output_kwargs)
+            else:
+                o = put_output(output_kwargs)
             if o is not None:
                 # output will inherit current scope when created, override here
                 o.spec["scope"] = f"#pywebio-scope-group_{group_name}"
@@ -785,6 +795,7 @@ class AlasGUI(Frame):
         _num = 10000 if num is None else num
         _arg_group = self._log.dashboard_arg_group if groups_to_display is None else groups_to_display
         time_now = datetime.now().replace(microsecond=0)
+        samples = getattr(getattr(self, 'alas', None), 'dashboard_samples', {})
         for group_name in _arg_group:
             group = deep_get(d=self.alas_config.data, keys=f'Dashboard.{group_name}')
             if group is None:
@@ -807,19 +818,25 @@ class AlasGUI(Frame):
             else:
                 value_limit = ''
                 value_total = ''
-            # value = value + value_limit + value_total
-
+            # A sample can arrive before config.load(). Never label an old balance as fresh.
+            sample = samples.get(group_name)
+            if sample and sample.amount != group['Value']:
+                sample = None
             value_time = group['Record']
-            if value_time is None or value_time == datetime(2020, 1, 1, 0, 0, 0):
-                value_time = datetime(2023, 1, 1, 0, 0, 0)
-
-            # Handle time delta
-            if value_time == datetime(2023, 1, 1, 0, 0, 0):
-                value = 'None'
-                delta = timedelta_to_text()
+            caption = t(f'Gui.Overview.{group_name}')
+            if value_time in (None, datetime(2020, 1, 1), datetime(2023, 1, 1)):
+                if not sample:
+                    value = 'None'
+                    caption += ' · ' + timedelta_to_text()
             else:
                 delta = timedelta_to_text(time_delta(value_time - time_now))
-            display = (value, value_limit, value_total, delta, group['Color'])
+                caption += f" · {t('Gui.Overview.Changed')} {delta}"
+            if sample:
+                fmt = '%H:%M:%S' if sample.when.date() == time_now.date() else '%m-%d %H:%M'
+                kind = 'Estimated' if sample.estimated else 'Observed'
+                source = t(f'Gui.ResourceSource.{sample.source}')
+                caption += f"\n{t('Gui.Overview.' + kind)} {sample.when:{fmt}} · {source}"
+            display = (value, value_limit, value_total, caption, group['Color'])
             if self._log.last_display_time.get(group_name) == display and not self._log.first_display:
                 continue
             self._log.last_display_time[group_name] = display
@@ -854,9 +871,7 @@ class AlasGUI(Frame):
                                                          ).style(limit_style),
                                             ],
                                         ).style('grid-template-columns:min-content auto;align-items: baseline;'),
-                                        put_text(
-                                            t(f'Gui.Overview.{group_name}') + " - " + delta
-                                        ).style('---dashboard-help--')
+                                        put_text(caption).style('---dashboard-help--')
                                     ],
                                     size="auto auto",
                                 ),

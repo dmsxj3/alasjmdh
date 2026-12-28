@@ -95,46 +95,45 @@ def _adb_su_static(cmd, serial=None, timeout=30):
     return result.stdout.decode('utf-8', 'replace')
 
 
-def _adb_devices_static(timeout=15):
-    """在线设备 serial 列表。"""
+def _adb_devices_static(timeout=3):
+    """Return online ADB entries, keeping ADB failures distinct from an empty list."""
     import subprocess
 
-    try:
-        result = subprocess.run([_find_adb_static(), 'devices'],
-                                capture_output=True, timeout=timeout)
-    except Exception:
-        return []
-    out = []
-    for line in result.stdout.decode('utf-8', 'replace').splitlines()[1:]:
-        parts = line.split()
-        if len(parts) >= 2 and parts[1] == 'device':
-            out.append(parts[0])
-    return out
+    result = subprocess.run([_find_adb_static(), 'devices'], check=True,
+                            capture_output=True, timeout=timeout)
+    lines = result.stdout.decode('utf-8', 'replace').splitlines()
+    return [parts[0] for parts in map(str.split, lines) if len(parts) >= 2 and parts[1] == 'device']
 
 
-def _adb_connect_static(serial, timeout=5):
-    """
-    设备没在线就 adb connect 一次。
-
-    模拟器掉线很常见（重启模拟器 / adb server 被别的工具重启），
-    不重连的话表现是"读不到状态"，很难懂。
-    timeout 默认 5s（GUI 渲染路径会用本函数，大超时会卡住页面；
-    第二轮审查 N-2：本机 4 个候选设备 × 30s 最坏 240s 同步阻塞）。
-    """
+def _adb_connect_static(serial, timeout=3):
+    """Retry only the configured TCP endpoint. Never fall back to a different entry."""
     import subprocess
 
-    if not serial or serial in _adb_devices_static(timeout=min(timeout, 5)):
-        return True
-    try:
-        result = subprocess.run([_find_adb_static(), 'connect', serial],
-                                capture_output=True, timeout=timeout)
-    except Exception as e:
-        logger.warning(f'ModPrefs: adb connect {serial} 失败: {e}')
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+:[0-9]+', serial):
         return False
-    msg = result.stdout.decode('utf-8', 'replace').strip()
-    if msg:
-        logger.info(f'ModPrefs: {msg}')
-    return serial in _adb_devices_static(timeout=min(timeout, 5))
+    subprocess.run([_find_adb_static(), 'connect', serial], capture_output=True, timeout=timeout)
+    return serial in _adb_devices_static(timeout=1)
+
+
+def _game_status(serial, package, remaining):
+    """No input, screenshots, app launch or root access. Keep raw window output local."""
+    import subprocess
+
+    adb = [_find_adb_static(), '-s', serial, 'shell']
+    try:
+        pid = subprocess.run(adb + ['pidof', package], capture_output=True, timeout=remaining(1))
+        if not pid.stdout.strip():
+            return 'Stopped' if pid.returncode == 1 and not pid.stderr.strip() else 'GameUnknown'
+        focus = subprocess.run(adb + ['dumpsys window | grep mCurrentFocus'],
+                               capture_output=True, timeout=remaining(1))
+        text = focus.stdout.decode('utf-8', 'replace')
+        if re.search(r'(?:^|\s)' + re.escape(package) + '/', text):
+            return 'Foreground'
+        if 'mCurrentFocus=' in text and '/' in text:
+            return 'Background'
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return 'GameUnknown'
 
 
 def _format_pref_value(value):
@@ -155,103 +154,86 @@ def _match_prefs(parsed, target):
     return True
 
 
-def _keys_detail(parsed, target):
-    parts = []
-    for k, v in target.items():
-        cur = parsed.get(str(k))
-        parts.append(f'{k}={cur[1] if cur else "(缺失)"}→目标{_format_pref_value(v)}')
-    return '  '.join(parts)
-
-
-def _candidate_serials(config, serial=None, devices_timeout=15):
-    """
-    只查询指定的实例。自动选择需要唯一在线设备，避免把其他实例的状态显示在当前页面。
-    """
+def _selected_serial(config, serial=None):
     for value in (serial, deep_get(config, 'Alas.Emulator.Serial')):
         target = str(value or '').strip()
         if target and target != 'auto':
-            return [target]
-    devices = _adb_devices_static(timeout=devices_timeout)
+            return target
+    return 'auto'
+
+
+def _candidate_serials(config, serial=None, devices_timeout=3, devices=None):
+    """Automatic selection is only safe with a single online entry."""
+    target = _selected_serial(config, serial)
+    if target != 'auto':
+        return [target]
+    if devices is None:
+        devices = _adb_devices_static(timeout=devices_timeout)
     return devices if len(devices) == 1 else []
 
 
-def describe_state_readonly(config, serial=None):
-    """
-    纯只读地判断当前倍率状态，给 GUI 状态栏用。
-
-    刻意不实例化 ModPrefs（它是 ModuleBase 子类，__init__ 会做 OCR 导入、
-    构造 Device，在 webui 的假 PIL 环境下必然失败），只复用下面的纯逻辑。
-
-    Args:
-        config: AzurLaneConfig 对象，或 webui 的 read_file() 返回的配置 dict
-    Returns:
-        dict: {'option': 'on'/'off'/'unknown'/'unconfigured', 'detail': str}
-    """
+def describe_state_readonly(config, serial=None, inspect_game=False):
+    """Read one selected instance. Return safe status codes, never raw preferences."""
+    import subprocess
+    import time
     from module.mod_handler.mod_handler import parse_key_values
 
     data = config if isinstance(config, dict) else config.data
-    package = str(deep_get(data, 'ModHandler.ModHandler.PackageName',
-                           default=DEFAULT_PACKAGE) or DEFAULT_PACKAGE)
-    prefs_file = str(deep_get(data, 'ModHandler.ModHandler.PrefsFile',
-                              default=DEFAULT_PREFS_FILE) or DEFAULT_PREFS_FILE)
-    off = parse_key_values(deep_get(data, 'ModHandler.ModHandler.OffKeys', default=''))
-    on = parse_key_values(deep_get(data, 'ModHandler.ModHandler.OnKeys', default=''))
+    values = deep_get(data, 'ModHandler.ModHandler', default={}) or {}
+    package = str(values.get('PackageName') or DEFAULT_PACKAGE)
+    prefs_file = str(values.get('PrefsFile') or DEFAULT_PREFS_FILE)
+    off = parse_key_values(values.get('OffKeys', ''))
+    on = parse_key_values(values.get('OnKeys', ''))
+    info = dict(option='unknown', serial=_selected_serial(data, serial),
+                online=False, game=None, reason=None)
+    deadline = time.monotonic() + 8
 
-    if not off and not on:
-        return {'option': 'unconfigured',
-                'detail': 'OffKeys / OnKeys 未配置，请先用 dev_tools/mod_discover.py 发现 key 映射'}
+    def remaining(limit):
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise subprocess.TimeoutExpired('status', 8)
+        return min(limit, seconds)
 
-    remote = f'/data/data/{package}/shared_prefs/{prefs_file}.xml'
-    raw = None
-    tried = []
-    # GUI 同步调用，限制设备查询、重连与读取的等待时间。
-    import time as _time
-    deadline = _time.time() + 8
-    candidates = _candidate_serials(data, serial, devices_timeout=3)
-    if not candidates:
-        return {'option': 'unknown', 'detail': '无法确定唯一的在线设备，请检查模拟器序列号'}
-    for candidate in candidates:
-        tried.append(candidate)
-        remaining = deadline - _time.time()
-        if remaining <= 0:
-            logger.warning(f'ModPrefs: 只读状态查询超出 8s 预算，剩余候选未尝试: '
-                           f'{[c for c in candidates if c not in tried]}')
-            break
-        step_timeout = int(max(1, min(5, remaining)))
-        # 掉线时先尝试重连一次，否则会静默读不到
-        if not _adb_connect_static(candidate, timeout=step_timeout):
-            continue
-        remaining = deadline - _time.time()
-        if remaining <= 0:
-            break
-        step_timeout = min(5, remaining)
-        try:
-            out = _adb_su_static(f'cat {remote}', serial=candidate, timeout=step_timeout)
-        except Exception as e:
-            logger.warning(f'ModPrefs: {candidate} 读取异常: {type(e).__name__}: {e}')
-            continue
-        if '<map' in out:
-            raw = out
-            break
-    if raw is None:
-        return {'option': 'unknown',
-                'detail': f'读不到 {remote}；已尝试设备 {tried}。'
-                          f'请确认模拟器在线、包名 / PrefsFile 是否正确'}
+    def result(reason=None, option='unknown'):
+        info.update(option=option, reason=reason, detail=reason or option)
+        return info
 
+    if not inspect_game and not off and not on:
+        return result('Unconfigured', 'unconfigured')
+    try:
+        devices = _adb_devices_static(timeout=remaining(2))
+        candidates = _candidate_serials(data, serial, devices=devices)
+        if not candidates:
+            return result('Multiple' if devices else 'NoDevice')
+        target = info['serial'] = candidates[0]
+        if target not in devices and not _adb_connect_static(target, timeout=remaining(2)):
+            return result('Offline')
+        info['online'] = True
+        if not re.fullmatch(r'[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+', package):
+            return result('InvalidConfig')
+        if inspect_game:
+            info['game'] = _game_status(target, package, remaining)
+        if not off and not on:
+            return result('Unconfigured', 'unconfigured')
+        if not re.fullmatch(r'[A-Za-z0-9_.-]+', prefs_file):
+            return result('InvalidConfig')
+        remote = f'/data/data/{package}/shared_prefs/{prefs_file}.xml'
+        raw = _adb_su_static(f'cat {remote}', serial=target, timeout=remaining(4))
+    except subprocess.TimeoutExpired:
+        return result('Timeout')
+    except (OSError, subprocess.SubprocessError):
+        return result('AdbError')
+    if '<map' not in raw:
+        return result('ReadFailed')
     try:
         parsed = ModPrefs.parse(raw)
-    except Exception as e:
-        return {'option': 'unknown', 'detail': f'解析失败: {e}'}
-
-    if off and _match_prefs(parsed, off):
-        return {'option': 'off', 'detail': _keys_detail(parsed, off)}
-    if on and _match_prefs(parsed, on):
-        return {'option': 'on', 'detail': _keys_detail(parsed, on)}
-    want = dict(off)
-    if on:
-        want.update(on)
-    return {'option': 'unknown',
-            'detail': '当前值不在任一目标状态上: ' + _keys_detail(parsed, want)}
+    except (ElementTree.ParseError, ValueError):
+        return result('ParseFailed')
+    if _match_prefs(parsed, off):
+        return result(option='off')
+    if _match_prefs(parsed, on):
+        return result(option='on')
+    return result('NoMatch')
 
 
 class ModPrefs(ModuleBase):
