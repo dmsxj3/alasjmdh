@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
 import numpy as np
+from PIL import Image
 
 
 if __name__ == '__main__':
@@ -84,6 +85,21 @@ class TestCoinOCR(unittest.TestCase):
                 self.assertEqual(task._coin_count, 4200)
                 self.assertEqual(self.recognize.call_count, 1)
                 self.check_crop(0, button, color)
+
+    def test_shipyard_region(self):
+        obj = object.__new__(RewardShipyard)
+        obj.config = DashboardConfig(SERVER=server.server)
+        obj.device = self.device
+        obj.device.stuck_record_add = Mock()
+        # Every server must still accept its original asset.
+        with Image.open(shipyard_assets.SHIPYARD_LEVEL_NOT_ENOUGH_DEV.file) as frame:
+            self.device.image = np.array(frame.convert('RGB'))
+        self.assertTrue(obj._shipyard_cannot_strengthen())
+        # Only CN accepts the extra Chinese warning.
+        case = Path(__file__).resolve().parent / 'game_samples/shipyard_dev_level_gate.png'
+        with Image.open(case) as frame:
+            self.device.image = np.array(frame)
+        self.assertEqual(obj._shipyard_cannot_strengthen(), server.server == 'cn')
 
     def test_campaign(self):
         task = object.__new__(campaign_status.CampaignStatus)

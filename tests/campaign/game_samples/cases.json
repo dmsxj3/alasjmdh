@@ -259,5 +259,459 @@
     "expected": {
       "Medal": 2123
     }
+  },
+  "page_campaign_menu": {
+    "scene": "page_campaign_menu",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_campaign": {
+    "scene": "page_campaign",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_fleet": {
+    "scene": "page_fleet",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_main_white": {
+    "scene": "page_main_white",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_exercise": {
+    "scene": "page_exercise",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_daily": {
+    "scene": "page_daily",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_event": {
+    "scene": "page_event",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_os": {
+    "scene": "page_os",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_archives": {
+    "scene": "page_archives",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_reward": {
+    "scene": "page_reward",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_mission": {
+    "scene": "page_mission",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_guild": {
+    "scene": "page_guild",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_commission": {
+    "scene": "page_commission",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_tactical": {
+    "scene": "page_tactical",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_battle_pass": {
+    "scene": "page_battle_pass",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_event_list": {
+    "scene": "page_event_list",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_dock": {
+    "scene": "page_dock",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_research": {
+    "scene": "page_research",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_shipyard": {
+    "scene": "page_shipyard",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_meta": {
+    "scene": "page_meta",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_storage": {
+    "scene": "page_storage",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_reshmenu": {
+    "scene": "page_reshmenu",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_dormmenu": {
+    "scene": "page_dormmenu",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_dorm": {
+    "scene": "page_dorm",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_meowfficer": {
+    "scene": "page_meowfficer",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_academy": {
+    "scene": "page_academy",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_game_room": {
+    "scene": "page_game_room",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_shop": {
+    "scene": "page_shop",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_munitions": {
+    "scene": "page_munitions",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_supply_pack": {
+    "scene": "page_supply_pack",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_build": {
+    "scene": "page_build",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "page_mail": {
+    "scene": "page_mail",
+    "expected": {
+      "Recognized": 1
+    }
+  },
+  "check_battle_pass": {
+    "scene": "check_battle_pass",
+    "expected": {
+      "Claim": 1
+    }
+  },
+  "check_chapter16": {
+    "scene": "check_chapter16",
+    "expected": {
+      "Stages": 4
+    }
+  },
+  "check_commission": {
+    "scene": "check_commission",
+    "expected": {
+      "Daily": 1,
+      "Urgent": 0
+    }
+  },
+  "check_commission_result": {
+    "scene": "check_commission_result",
+    "expected": {
+      "Result": 1
+    }
+  },
+  "check_daily": {
+    "scene": "check_daily",
+    "expected": {
+      "Remaining": 3
+    }
+  },
+  "check_dock": {
+    "scene": "check_dock",
+    "expected": {
+      "Used": 190,
+      "Free": 80,
+      "Total": 270
+    }
+  },
+  "check_dorm": {
+    "scene": "check_dorm",
+    "expected": {
+      "Used": 6,
+      "Free": 0,
+      "Total": 6
+    }
+  },
+  "check_dorm_food": {
+    "scene": "check_dorm_food",
+    "expected": {
+      "Fill": 40000,
+      "Food1000": 1735,
+      "Food2000": 762,
+      "Food3000": 46,
+      "Food5000": 5,
+      "Food10000": 1,
+      "Food20000": 0
+    }
+  },
+  "check_dorm_info": {
+    "scene": "check_dorm_info",
+    "expected": {
+      "Confirm": 1
+    }
+  },
+  "check_event_a1": {
+    "scene": "check_event_a1",
+    "expected": {
+      "Stages": 1
+    }
+  },
+  "check_exercise": {
+    "scene": "check_exercise",
+    "expected": {
+      "Remaining": 10,
+      "Days": 13,
+      "Seconds": 1292
+    }
+  },
+  "check_game_room": {
+    "scene": "check_game_room",
+    "expected": {
+      "Tokens": 0
+    }
+  },
+  "check_item": {
+    "scene": "check_item",
+    "expected": {
+      "Items": 1
+    }
+  },
+  "check_meow": {
+    "scene": "check_meow",
+    "expected": {
+      "Cats": 6,
+      "Capacity": 40,
+      "Orders": 15,
+      "Total": 15,
+      "Coins": 53949
+    }
+  },
+  "check_meow_info": {
+    "scene": "check_meow_info",
+    "expected": {
+      "Confirm": 1
+    }
+  },
+  "check_meta": {
+    "scene": "check_meta",
+    "expected": {
+      "Notice": 1,
+      "Received": 1
+    }
+  },
+  "check_meta_done": {
+    "scene": "check_meta_done",
+    "expected": {
+      "Notice": 0,
+      "Received": 0
+    }
+  },
+  "check_mission": {
+    "scene": "check_mission",
+    "expected": {
+      "Multi": 1
+    }
+  },
+  "check_research": {
+    "scene": "check_research",
+    "expected": {
+      "Projects": 5,
+      "Finished": 3
+    }
+  },
+  "check_research_queue": {
+    "scene": "check_research_queue",
+    "expected": {
+      "InQueue": 1,
+      "Claim": 1,
+      "Seconds": 0
+    }
+  },
+  "check_research_slots": {
+    "scene": "check_research_slots",
+    "expected": {
+      "Finished": 5,
+      "Empty": 0
+    }
+  },
+  "check_reward": {
+    "scene": "check_reward",
+    "expected": {
+      "Oil": 1,
+      "Coin": 1,
+      "Exp": 1
+    }
+  },
+  "check_reward_nav": {
+    "scene": "check_reward_nav",
+    "expected": {
+      "BattlePass": 1,
+      "Commission": 1,
+      "Tactical": 1
+    }
+  },
+  "check_shop_pack": {
+    "scene": "check_shop_pack",
+    "expected": {
+      "Selected": 1,
+      "FreePack": 1,
+      "Oil": 11543
+    }
+  },
+  "check_shop_start": {
+    "scene": "check_shop_start",
+    "expected": {
+      "Selected": 0
+    }
+  },
+  "check_storage": {
+    "scene": "check_storage",
+    "expected": {
+      "Material": 1
+    }
+  },
+  "check_tactical": {
+    "scene": "check_tactical",
+    "expected": {
+      "Add": 1
+    }
+  },
+  "check_tactical_done": {
+    "scene": "check_tactical_done",
+    "expected": {
+      "Continue": 1
+    }
+  },
+  "check_map": {
+    "scene": "check_map",
+    "expected": {
+      "InMap": 1
+    }
+  },
+  "check_build_result": {
+    "scene": "check_build_result",
+    "expected": {
+      "Finish": 1,
+      "Ship": 1
+    }
+  },
+  "check_combat": {
+    "scene": "check_combat",
+    "expected": {
+      "InBattle": 1
+    }
+  },
+  "check_login": {
+    "scene": "check_login",
+    "expected": {
+      "Login": 1
+    }
+  },
+  "check_exchange": {
+    "scene": "check_exchange",
+    "expected": {
+      "Exchange": 1
+    }
+  },
+  "check_rerun": {
+    "scene": "check_rerun",
+    "expected": {
+      "Rerun": 1
+    }
+  },
+  "check_beacon": {
+    "scene": "check_beacon",
+    "expected": {
+      "Damage": 1,
+      "Claim": 1
+    }
+  },
+  "check_emotion": {
+    "scene": "check_emotion",
+    "expected": {
+      "Calculate": 0,
+      "Ignore": 1,
+      "Both": 1
+    }
+  },
+  "shipyard_dev_level_gate": {
+    "scene": "shipyard_dev",
+    "expected": {
+      "BP1": 0,
+      "BP2": 0,
+      "BP3": 0,
+      "BP4": 0,
+      "BP5": 0,
+      "BP6": 0,
+      "Selected": 0,
+      "Blocked": 1
+    }
   }
 }
