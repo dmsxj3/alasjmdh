@@ -13,6 +13,7 @@ BAR = [(561, 19, 602, 55), (605, 0, 741, 54), (803, 0, 948, 54)]
 SHIPYARD = [(2, 114, 97, 157), (916, 116, 1034, 151), (1035, 141, 1280, 194)]
 SHIPYARD += [(x, 687, x + 47, 719) for x in range(323, 1279, 181)]
 SHOP_BALANCE = [(935, 156, 1060, 191)]
+DIALOG = [(448, 494, 530, 535), (749, 493, 830, 534)]
 REGIONS = {
     'campaign': BAR + [(1032, 20, 1136, 54)],
     'masked': BAR + [(1032, 20, 1136, 54)],
@@ -33,6 +34,7 @@ REGIONS = {
     'shop_core': SHOP_BALANCE,
     'yellow': [(1034, 23, 1132, 52)],
     'action': [(884, 214, 956, 247)] + [(x, 359, x + 78, 391) for x in (362, 535, 708, 881)],
+    'check_ap_popup': [(833, 224, 871, 256), (367, 525, 545, 588), (735, 525, 913, 588)],
     # page_* retains only the page marker. check_* exercises controls and numbers separately.
     'page_campaign_menu': [(349, 434, 507, 511)],
     'page_campaign': [(174, 73, 207, 103)],
@@ -66,6 +68,7 @@ REGIONS = {
     'page_supply_pack': [(54, 227, 110, 270)],
     'page_build': [(115, 10, 181, 45)],
     'page_mail': [(122, 18, 174, 48)],
+    'check_guild_notice': [(419, 440, 626, 495), (652, 440, 859, 495)],
     'check_battle_pass': [(1032, 563, 1278, 650)],
     'check_chapter16': [(171, 254, 400, 355), (405, 410, 648, 514), (792, 295, 1052, 395),
                         (515, 137, 784, 227)],
@@ -108,7 +111,13 @@ REGIONS = {
     'check_exchange': [(138, 11, 255, 47)],
     'check_rerun': [(31, 659, 74, 702)],
     'check_beacon': [(1045, 637, 1185, 680), (930, 99, 1035, 134)],
-    'check_emotion': [(390, 470, 892, 553)],
+    # Keep the warnings and buttons but omit all ship names.
+    'check_emotion': DIALOG + [(733, 311, 811, 343), (709, 347, 812, 379)],
+    'check_emotion_short': DIALOG + [(709, 311, 787, 343), (697, 347, 800, 379)],
+    'check_emotion_one': DIALOG + [(613, 311, 691, 343), (649, 347, 752, 379)],
+    'check_withdraw': DIALOG + [(555, 329, 725, 362)],
+    'check_reconnect': DIALOG + [(456, 311, 813, 381)],
+    'check_maintenance': DIALOG + [(576, 329, 704, 361)],
 }
 
 

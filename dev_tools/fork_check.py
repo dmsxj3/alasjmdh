@@ -13,6 +13,7 @@ COIN_TEST = Path(__file__).resolve().parents[1] / 'tests/campaign/test_coin_ocr.
 DASHBOARD_TEST = COIN_TEST.with_name('test_dashboard.py')
 GAME_TEST = COIN_TEST.with_name('test_game_samples.py')
 STATUS_TEST = COIN_TEST.with_name('test_dashboard_status.py')
+EMOTION_TEST = COIN_TEST.with_name('test_low_emotion.py')
 
 
 def git(*args):
@@ -113,6 +114,8 @@ def main():
     if dev:
         result = subprocess.run([sys.executable, '-B', str(STATUS_TEST)])
         require(result.returncode == 0, 'Dashboard or device status regression failed')
+        result = subprocess.run([sys.executable, '-B', str(EMOTION_TEST)])
+        require(result.returncode == 0, 'CN low morale protection regression failed')
     # Use fresh interpreters so server-specific readers and asset caches cannot leak across cases.
     for server in ('cn', 'en', 'jp', 'tw'):
         print(f'Checking coin OCR: {server}', flush=True)

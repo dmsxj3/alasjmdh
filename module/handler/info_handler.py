@@ -4,8 +4,10 @@ from module.base.base import ModuleBase
 from module.base.button import Button
 from module.base.timer import Timer
 from module.base.utils import *
+from module.config import server
 from module.exception import GameNotRunningError
 from module.handler.assets import *
+from module.handler.low_emotion import cancel_low_emotion, is_low_emotion
 from module.logger import logger
 from module.os_handler.assets import CLICK_SAFE_AREA as OS_CLICK_SAFE_AREA
 from module.ui_white.assets import POPUP_CANCEL_WHITE, POPUP_CONFIRM_WHITE
@@ -96,6 +98,9 @@ class InfoHandler(ModuleBase):
             offset = self._popup_offset
         if self.appear(POPUP_CANCEL, offset=offset) \
                 and self.appear(POPUP_CONFIRM, offset=offset, interval=interval):
+            # The same buttons are used during combat, settlement and UI recovery.
+            if is_low_emotion(self.device.image):
+                return cancel_low_emotion(self)
             POPUP_CONFIRM.name = POPUP_CONFIRM.name + '_' + name
             self.device.click(POPUP_CONFIRM)
             POPUP_CONFIRM.name = POPUP_CONFIRM.name[:-len(name) - 1]
@@ -181,6 +186,12 @@ class InfoHandler(ModuleBase):
         return appear
 
     def handle_combat_low_emotion(self):
+        if server.server == 'cn':
+            if POPUP_CANCEL.match_luma(self.device.image, offset=self._popup_offset) \
+                    and self.appear(POPUP_CONFIRM, offset=self._popup_offset) and is_low_emotion(self.device.image):
+                return cancel_low_emotion(self)
+            return False
+
         if not self.emotion.is_ignore:
             return False
 

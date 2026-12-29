@@ -696,9 +696,8 @@
   "check_emotion": {
     "scene": "check_emotion",
     "expected": {
-      "Calculate": 0,
-      "Ignore": 1,
-      "Both": 1
+      "CancelButton": 1,
+      "ConfirmButton": 1
     }
   },
   "shipyard_dev_level_gate": {
@@ -712,6 +711,71 @@
       "BP6": 0,
       "Selected": 0,
       "Blocked": 1
+    }
+  },
+  "check_emotion_short": {
+    "scene": "check_emotion_short",
+    "expected": {
+      "CancelButton": 1,
+      "ConfirmButton": 1
+    }
+  },
+  "check_emotion_one": {
+    "scene": "check_emotion_one",
+    "expected": {
+      "CancelButton": 1,
+      "ConfirmButton": 1
+    }
+  },
+  "check_withdraw": {
+    "scene": "check_withdraw",
+    "expected": {
+      "CancelButton": 1,
+      "ConfirmButton": 1
+    }
+  },
+  "check_reconnect": {
+    "scene": "check_reconnect",
+    "expected": {
+      "CancelButton": 1,
+      "ConfirmButton": 1
+    }
+  },
+  "check_maintenance": {
+    "scene": "check_maintenance",
+    "expected": {
+      "CancelButton": 1,
+      "ConfirmButton": 1
+    }
+  },
+  "check_guild_notice": {
+    "scene": "check_guild_notice",
+    "expected": {
+      "Dismissed": 1
+    }
+  },
+  "os_ap_with_boxes": {
+    "scene": "action",
+    "expected": {
+      "Oil": 16854,
+      "ActionPoint": 200,
+      "Total": 340,
+      "Box20": 7,
+      "Box50": 0,
+      "Box100": 0
+    }
+  },
+  "check_ap_popup": {
+    "scene": "check_ap_popup",
+    "expected": {
+      "CurrentVisible": 1,
+      "Panel": 1
+    }
+  },
+  "os_yellow_five_digits": {
+    "scene": "yellow",
+    "expected": {
+      "YellowCoin": 20547
     }
   }
 }

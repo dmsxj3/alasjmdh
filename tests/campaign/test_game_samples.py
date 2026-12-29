@@ -27,6 +27,7 @@ from module.combat.assets import GET_ITEMS_1
 from module.combat.combat import Combat
 from module.commission.assets import COMMISSION_DAILY, COMMISSION_URGENT, EXP_INFO_S_REWARD
 from module.config import server
+from module.config.config import TaskEnd
 from module.config.config_manual import ManualConfig
 from module.config.deep import deep_set
 from module.daily.daily import OCR_REMAIN
@@ -35,15 +36,15 @@ from module.exercise.exercise import OCR_EXERCISE_REMAIN, OCR_PERIOD_REMAIN
 from module.freebies.battle_pass import BattlePass, REWARD_RECEIVE_WHITE
 from module.freebies.supply_pack import FREE_SUPPLY_PACK, SupplyPack_250814
 from module.gacha import gacha_reward
-from module.handler.assets import LOGIN_CHECK
-from module.handler.info_handler import POPUP_CONFIRM
+from module.handler.assets import GUILD_POPUP_CANCEL, LOGIN_CHECK
+from module.handler.info_handler import POPUP_CANCEL, POPUP_CONFIRM
 from module.meowfficer.buy import MEOWFFICER, MEOWFFICER_COINS
 from module.meowfficer.train import MEOWFFICER_CAPACITY
 from module.meta_reward.meta_reward import BeaconReward, SYNC_ENTER
 from module.minigame.minigame import OCR_COIN as OCR_GAME_COIN
 from module.os_ash.assets import BEACON_REWARD, META_INNER_PAGE_DAMAGE
 from module.os_handler.action_point import ActionPointHandler
-from module.os_handler.assets import EXCHANGE_CHECK
+from module.os_handler.assets import ACTION_POINT_CANCEL, EXCHANGE_CHECK
 from module.os_handler.os_status import OSStatus
 from module.research.project import get_research_finished, research_detect
 from module.research.rqueue import OCR_QUEUE_REMAIN, QUEUE_CLAIM_REWARD, ResearchQueue
@@ -192,20 +193,57 @@ class TestGameSamples(unittest.TestCase):
         return {'InQueue': int(obj.is_in_queue()), 'Claim': int(obj.appear(QUEUE_CLAIM_REWARD)),
                 'Seconds': int(duration.total_seconds())}
 
+    def replay_dialog(self, scene, image, cfg):
+        obj = self.frozen(Combat, image, cfg)
+        buttons = {'CancelButton': int(obj.appear(POPUP_CANCEL, offset=obj._popup_offset)),
+                   'ConfirmButton': int(obj.appear(POPUP_CONFIRM, offset=obj._popup_offset))}
+        warning = scene.startswith('emotion')
+        dev = (WORKTREE / 'module/mod_handler').is_dir()
+        modes = ('calculate', 'ignore', 'calculate_ignore') if dev or warning else ('calculate',)
+        for mode in modes:
+            cfg.Emotion_Mode = mode
+            obj = self.frozen(Combat, image, cfg)
+            obj.device.click = Mock()
+            if dev and warning:
+                cfg.Campaign_Use2xBook = False
+                cfg.task_delay = Mock()
+                cfg.task_stop = Mock(side_effect=TaskEnd)
+                obj.device.screenshot_interval_set = Mock()
+                self.transition(obj, POPUP_CANCEL, 'page_campaign')
+                with self.assertRaises(TaskEnd):
+                    obj.handle_combat_low_emotion()
+                obj.device.click.assert_called_once_with(POPUP_CANCEL)
+                cfg.task_delay.assert_called_once()
+            elif dev or mode == 'calculate':
+                self.assertFalse(obj.handle_combat_low_emotion())
+                obj.device.click.assert_not_called()
+            else:
+                # The independent dashboard branch retains upstream's opt-in modes.
+                self.assertTrue(obj.handle_combat_low_emotion())
+                obj.device.click.assert_called_once_with(POPUP_CONFIRM)
+        return buttons
+
     def replay_control(self, scene, image, cfg):
+        if scene == 'guild_notice':
+            obj = self.frozen(UI, image, cfg)
+            obj.device.click = Mock()
+            dismissed = obj.ui_page_main_popups()
+            obj.device.click.assert_called_once_with(GUILD_POPUP_CANCEL)
+            return {'Dismissed': int(dismissed)}
+        if scene == 'ap_popup':
+            obj = self.frozen(ActionPointHandler, image, cfg)
+            visible = obj.is_current_ap_visible()
+            in_panel = obj._is_in_action_point()
+            self.transition(obj, ACTION_POINT_CANCEL, 'page_os')
+            obj.action_point_quit()
+            obj.device.click.assert_called_once_with(ACTION_POINT_CANCEL)
+            return {'CurrentVisible': int(visible), 'Panel': int(in_panel)}
         if scene == 'combat':
             return {'InBattle': int(bool(self.frozen(Combat, image, cfg).is_combat_executing()))}
         if scene == 'map':
             return {'InMap': int(self.frozen(Combat, image, cfg).is_in_map())}
-        if scene == 'emotion':
-            results = {}
-            for mode, key in [('calculate', 'Calculate'), ('ignore', 'Ignore'), ('calculate_ignore', 'Both')]:
-                cfg.Emotion_Mode = mode
-                obj = self.frozen(Combat, image, cfg)
-                obj.device.click = Mock()
-                results[key] = int(obj.handle_combat_low_emotion())
-                self.assertEqual(obj.device.click.call_args_list, [] if mode == 'calculate' else [call(POPUP_CONFIRM)])
-            return results
+        if scene.startswith('emotion') or scene in ('withdraw', 'reconnect', 'maintenance'):
+            return self.replay_dialog(scene, image, cfg)
         if scene == 'build_result':
             obj = self.frozen(gacha_reward.RewardGacha, image, cfg)
             obj.device.click = Mock()
@@ -285,6 +323,11 @@ class TestGameSamples(unittest.TestCase):
             return {'Exchange': int(obj.appear(EXCHANGE_CHECK, offset=(30, 30)))}
         if scene == 'rerun':
             return {'Rerun': int(obj.appear(RERUN_SELECT_CHECK, offset=(30, 30)))}
+        if scene == 'guild_notice':
+            obj.device.click = Mock()
+            dismissed = obj.ui_page_main_popups()
+            obj.device.click.assert_called_once_with(GUILD_POPUP_CANCEL)
+            return {'Dismissed': int(dismissed)}
         if scene == 'battle_pass':
             return {'Claim': int(obj.appear(REWARD_RECEIVE_WHITE, offset=(20, 20)))}
         if scene == 'tactical':
@@ -384,6 +427,7 @@ class TestGameSamples(unittest.TestCase):
             obj.action_point_update()
             results.update(Oil=obj._action_point_box[0], ActionPoint=obj._action_point_current,
                            Total=cfg.data['Dashboard']['ActionPoint']['Total'])
+            results.update(zip(('Box20', 'Box50', 'Box100'), obj._action_point_box[1:]))
         else:
             self.fail('Unknown sample scene ' + scene)
         for key, amount in results.items():
@@ -503,8 +547,7 @@ class TestGameSamples(unittest.TestCase):
         cases = json.loads((LIBRARY / 'cases.json').read_bytes())
         self.assertEqual(set(cases), {f.stem for f in LIBRARY.glob('*.png')})
         scenes = {case['scene'] for case in cases.values()}
-        # No real action-point panel yet. Never silently drop a registered screenshot.
-        required = set(REGIONS) - {'action'}
+        required = set(REGIONS)
         self.assertFalse(required - scenes, f'Missing real scenes: {required - scenes}')
         pools = {c['expected']['Pool'] for c in cases.values() if c['scene'] == 'build'}
         self.assertTrue({1, 2, 3, 4} <= pools, 'Missing construction pool')
