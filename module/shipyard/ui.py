@@ -48,10 +48,13 @@ class ShipyardUI(UI):
         Returns:
             bool if appear
         """
+        # CN also shows "需角色到达" before the level. Keep the legacy server templates.
         if self.appear(SHIPYARD_PROGRESS_DEV, offset=(20, 20)) \
                 or self.appear(SHIPYARD_PROGRESS_FATE, offset=(20, 20)) \
                 or self._shipyard_fate_level_locked() \
-                or self.appear(SHIPYARD_LEVEL_NOT_ENOUGH_DEV, offset=(20, 20)):
+                or self.appear(SHIPYARD_LEVEL_NOT_ENOUGH_DEV, offset=(20, 20)) \
+                or (self.config.SERVER == 'cn' and self.appear(SHIPYARD_DEV_LEVEL_REQUIRED, offset=(20, 20))
+                    and self._shipyard_get_append() == 'DEV'):
             logger.info('Ship at full strength for current level, '
                         'no more BPs can be consumed')
             return True
@@ -106,15 +109,15 @@ class ShipyardUI(UI):
             count (int): Target number to ensure index
 
         Returns:
-            int remaining BPs that cannot be consumed
+            int: Remaining BPs, or None if no safe selection was observed.
         """
-        if count < 0:
-            logger.warning('_shipyard_ensure_index --> Non-positive '
-                           '\'count\' cannot continue')
+        if count <= 0:
             return None
 
-        current = diff = 0
-        for _ in range(3):
+        # Read back the last change too. A disabled selector can stay at zero
+        # even when the level warning is missing or has changed.
+        previous = None
+        for attempt in range(4):
             if skip_first_screenshot:
                 skip_first_screenshot = False
             else:
@@ -125,14 +128,20 @@ class ShipyardUI(UI):
                 logger.info(f'Capable of consuming all {count} BPs')
                 return 0
 
+            if current == previous or attempt == 3 or (attempt and not current):
+                break
+            previous = current
             diff = count - current
             button = plus if diff > 0 else minus
-            self.device.multi_click(button, n=diff, interval=(0.3, 0.5))
+            # Probe once at zero before sending a whole batch of clicks.
+            self.device.multi_click(button, n=abs(diff) if current else 1, interval=(0.3, 0.5))
             self.device.sleep((0.3, 0.5))
 
-        logger.info(f'Current interface does not allow consumption of {count} BPs\n')
+        if not 0 < current < count:
+            logger.warning(f'Unsafe BP selection {current}/{count}, skip confirmation')
+            return None
         logger.info(f'Capable of consuming at most {current} of the {count} BPs')
-        return diff
+        return count - current
 
     def _shipyard_get_bp_count(self, index=0):
         """

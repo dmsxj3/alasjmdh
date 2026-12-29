@@ -147,22 +147,25 @@ class RewardShipyard(ShipyardUI):
 
     def _shipyard_use(self, index):
         """
-        Spend all remaining extraneous BPs
-        Supports using BPs in both DEV and FATE
+        Spend remaining BPs in DEV or FATE. Only buy once inventory is exhausted.
         """
         logger.hr('shipyard_use')
         count = self._shipyard_get_bp_count(index)
         while count > 0:
             if not self._shipyard_buy_enter() or \
                     self._shipyard_cannot_strengthen():
-                break
+                return False
 
-            remain = self._shipyard_ensure_index(count)
-            if remain is None:
-                break
+            if self._shipyard_ensure_index(count) is None:
+                return False
             self._shipyard_buy_confirm('BP_USE')
 
-            count = self._shipyard_get_bp_count(index)
+            remaining = self._shipyard_get_bp_count(index)
+            if remaining >= count:
+                logger.warning('BP inventory did not decrease, skip further use and purchases')
+                return False
+            count = remaining
+        return count == 0
 
     def shipyard_run(self, series, index, count):
         """
@@ -210,8 +213,8 @@ class RewardShipyard(ShipyardUI):
                 or self._shipyard_cannot_strengthen():
             return True
 
-        self._shipyard_use(index=index)
-        self._shipyard_buy(count=count)
+        if self._shipyard_use(index=index):
+            self._shipyard_buy(count=count)
 
         return True
 
