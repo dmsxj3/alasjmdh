@@ -7,7 +7,7 @@ from module.campaign.run import CampaignRun
 from module.combat.assets import BATTLE_PREPARATION
 from module.combat.emotion import Emotion
 from module.equipment.assets import *
-from module.exception import CampaignEnd, HardNotSatisfied, ScriptEnd
+from module.exception import CampaignEnd, HardNotSatisfied
 from module.handler.assets import AUTO_SEARCH_MAP_OPTION_OFF
 from module.logger import logger
 from module.map.assets import FLEET_PREPARATION, MAP_PREPARATION, MAP_PREPARATION_HARD
@@ -29,8 +29,6 @@ class GemsCampaignOverride(CampaignBase):
         Overwrite info_handler.handle_combat_low_emotion()
         If change vanguard is enabled, withdraw combat and change flagship and vanguard
         """
-        if self.config.SERVER == 'cn':
-            return super().handle_combat_low_emotion()
         if self.config.GemsFarming_ChangeVanguard == 'disabled':
             result = self.handle_popup_confirm('IGNORE_LOW_EMOTION')
             if result:
@@ -108,9 +106,6 @@ class GemsEmotion(Emotion):
         self.show()
         recovered = self.fleet.get_recovered(expected_reduce)
         if recovered > datetime.now():
-            if self.config.GemsFarming_ChangeVanguard == 'disabled':
-                self.config.task_delay(target=recovered)
-                raise ScriptEnd('Waiting for the fixed vanguard to recover')
             self.config.GEMS_EMOTION_TRIGGERED = True
             raise CampaignEnd('Emotion control')
 
@@ -118,15 +113,6 @@ class GemsEmotion(Emotion):
         """
         Override Emotion.wait to trigger stop condition when emotion is too low after battle.
         """
-        if self.config.GemsFarming_ChangeVanguard == 'disabled':
-            self.update()
-            self.record()
-            self.show()
-            recovered = self.fleet.get_recovered(expected_reduce=self.reduce_per_battle)
-            if recovered > datetime.now():
-                self.config.task_delay(target=recovered)
-                raise ScriptEnd('Waiting for the fixed vanguard to recover')
-            return
         self.update()
         self.record()
         self.show()
@@ -176,7 +162,7 @@ class GemsFarming(CampaignRun, Dock):
                 return False
 
         self.campaign = GemsCampaign(device=self.campaign.device, config=self.campaign.config)
-        if not self.change_vanguard and self.config.SERVER != 'cn':
+        if not self.change_vanguard:
             self.campaign.config.override(Emotion_Mode='ignore')
         self.campaign.config.override(EnemyPriority_EnemyScaleBalanceWeight='S1_enemy_first')
 
@@ -681,9 +667,7 @@ class GemsFarming(CampaignRun, Dock):
                 success = self.flagship_change()
                 if self.change_vanguard:
                     success = success and self.vanguard_change()
-                elif self.config.SERVER == 'cn':
-                    # Changing only the flagship cannot restore the fixed vanguard.
-                    self._new_fleet_emotion = min(self._new_fleet_emotion, self.campaign.config.Emotion_Fleet1Value)
+
                 self.campaign.config.set_record(Emotion_Fleet1Value=self._new_fleet_emotion)
 
                 if is_limit and self.config.StopCondition_RunCount <= 0:

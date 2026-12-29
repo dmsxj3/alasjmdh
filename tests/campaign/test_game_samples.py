@@ -27,7 +27,6 @@ from module.combat.assets import GET_ITEMS_1
 from module.combat.combat import Combat
 from module.commission.assets import COMMISSION_DAILY, COMMISSION_URGENT, EXP_INFO_S_REWARD
 from module.config import server
-from module.config.config import TaskEnd
 from module.config.config_manual import ManualConfig
 from module.config.deep import deep_set
 from module.daily.daily import OCR_REMAIN
@@ -198,23 +197,12 @@ class TestGameSamples(unittest.TestCase):
         buttons = {'CancelButton': int(obj.appear(POPUP_CANCEL, offset=obj._popup_offset)),
                    'ConfirmButton': int(obj.appear(POPUP_CONFIRM, offset=obj._popup_offset))}
         warning = scene.startswith('emotion')
-        dev = (WORKTREE / 'module/mod_handler').is_dir()
-        modes = ('calculate', 'ignore', 'calculate_ignore') if dev or warning else ('calculate',)
+        modes = ('calculate', 'ignore', 'calculate_ignore') if warning else ('calculate',)
         for mode in modes:
             cfg.Emotion_Mode = mode
             obj = self.frozen(Combat, image, cfg)
             obj.device.click = Mock()
-            if dev and warning:
-                cfg.Campaign_Use2xBook = False
-                cfg.task_delay = Mock()
-                cfg.task_stop = Mock(side_effect=TaskEnd)
-                obj.device.screenshot_interval_set = Mock()
-                self.transition(obj, POPUP_CANCEL, 'page_campaign')
-                with self.assertRaises(TaskEnd):
-                    obj.handle_combat_low_emotion()
-                obj.device.click.assert_called_once_with(POPUP_CANCEL)
-                cfg.task_delay.assert_called_once()
-            elif dev or mode == 'calculate':
+            if mode == 'calculate':
                 self.assertFalse(obj.handle_combat_low_emotion())
                 obj.device.click.assert_not_called()
             else:
