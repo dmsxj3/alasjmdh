@@ -109,15 +109,15 @@ class ShipyardUI(UI):
             count (int): Target number to ensure index
 
         Returns:
-            int: Remaining BPs, or None if no safe selection was observed.
+            int remaining BPs that cannot be consumed
         """
-        if count <= 0:
+        if count < 0:
+            logger.warning('_shipyard_ensure_index --> Non-positive '
+                           '\'count\' cannot continue')
             return None
 
-        # Read back the last change too. A disabled selector can stay at zero
-        # even when the level warning is missing or has changed.
-        previous = None
-        for attempt in range(4):
+        current = diff = 0
+        for _ in range(3):
             if skip_first_screenshot:
                 skip_first_screenshot = False
             else:
@@ -128,20 +128,14 @@ class ShipyardUI(UI):
                 logger.info(f'Capable of consuming all {count} BPs')
                 return 0
 
-            if current == previous or attempt == 3 or (attempt and not current):
-                break
-            previous = current
             diff = count - current
             button = plus if diff > 0 else minus
-            # Probe once at zero before sending a whole batch of clicks.
-            self.device.multi_click(button, n=abs(diff) if current else 1, interval=(0.3, 0.5))
+            self.device.multi_click(button, n=diff, interval=(0.3, 0.5))
             self.device.sleep((0.3, 0.5))
 
-        if not 0 < current < count:
-            logger.warning(f'Unsafe BP selection {current}/{count}, skip confirmation')
-            return None
+        logger.info(f'Current interface does not allow consumption of {count} BPs\n')
         logger.info(f'Capable of consuming at most {current} of the {count} BPs')
-        return count - current
+        return diff
 
     def _shipyard_get_bp_count(self, index=0):
         """
