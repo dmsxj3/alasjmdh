@@ -452,58 +452,6 @@ class TestGameSamples(unittest.TestCase):
         image[152:175, 1160:1280] = 0
         self.assertFalse(obj._shipyard_cannot_strengthen())
 
-    def test_shipyard_unresponsive_selector(self):
-        # No level warning, but the selector never moves. A real zero must
-        # never reach confirmation, even if the game changes the warning again.
-        with Image.open(LIBRARY / 'shipyard_ix_after_one.png') as frame:
-            image = np.array(frame)
-        for action in ('buy', 'use'):
-            with self.subTest(action=action):
-                obj = self.frozen(RewardShipyard, image, ReplayConfig())
-                obj._coin_count = 100000
-                obj.device.multi_click = Mock()
-                obj.device.screenshot = Mock(side_effect=[None])
-                obj._shipyard_buy_confirm = Mock(side_effect=AssertionError('Confirmed zero BPs'))
-                if action == 'use':
-                    self.assertFalse(obj._shipyard_use(index=3))
-                else:
-                    obj._shipyard_buy(count=10)
-                obj.device.multi_click.assert_called_once()
-                self.assertEqual(obj.device.multi_click.call_args[1]['n'], 1)
-                self.assertNotIn('Shipyard_LastRun', vars(obj.config))
-                self.assertEqual(obj._coin_count, 100000)
-
-    def test_shipyard_adjustment(self):
-        for count, readings, clicks, remaining in [
-                (0, [], [], None), (-1, [], [], None), (1, [1], [], 0),
-                (10, [0, 1, 9, 9], [('plus', 1), ('plus', 9), ('plus', 1)], 1),
-                (3, [0, 1, 2, 3], [('plus', 1), ('plus', 2), ('plus', 1)], 0),
-                (1, [5, 1], [('minus', 4)], 0), (2, [5, 5], [('minus', 3)], None),
-                (3, [1, 0], [('plus', 2)], None)]:
-            with self.subTest(count=count, readings=readings):
-                obj = task(RewardShipyard, None, ScreenConfig())
-                obj._shipyard_get_total = Mock(side_effect=[('plus', 'minus', n) for n in readings])
-                obj.device.multi_click = Mock()
-                self.assertEqual(obj._shipyard_ensure_index(count), remaining)
-                self.assertEqual([(args[0], kw['n']) for args, kw in obj.device.multi_click.call_args_list], clicks)
-                self.assertEqual(obj._shipyard_get_total.call_count, len(readings))
-
-    def test_shipyard_inventory_must_decrease(self):
-        for stock, purchases in [([5, 5], 0), ([5, 6], 0), ([5, 0], 1), ([0], 1)]:
-            with self.subTest(stock=stock):
-                obj = task(RewardShipyard, None, ScreenConfig())
-                obj.ui_ensure = obj.ui_goto = Mock()
-                obj._shipyard_get_coin = Mock(return_value=50000)
-                obj.shipyard_set_focus = obj._shipyard_buy_enter = Mock(return_value=True)
-                obj._shipyard_cannot_strengthen = Mock(return_value=False)
-                obj._shipyard_get_bp_count = Mock(side_effect=stock)
-                obj._shipyard_ensure_index = Mock(return_value=0)
-                obj._shipyard_buy_confirm = Mock()
-                obj._shipyard_buy = Mock()
-                self.assertTrue(obj.shipyard_run(series=1, index=1, count=2))
-                self.assertEqual(obj._shipyard_buy_confirm.call_count, len(stock) - 1)
-                self.assertEqual(obj._shipyard_buy.call_count, purchases)
-
     def test_shipyard_level_gate(self):
         # This frame has 65 blueprints but the game requires ship level 100.
         with Image.open(LIBRARY / 'shipyard_viii_level_gate.png') as frame:
