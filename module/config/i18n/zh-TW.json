@@ -3395,9 +3395,6 @@
       "MonthsAgo": "月前",
       "YearsAgo": "年前",
       "NoData": "無數據",
-      "Changed": "變動",
-      "Observed": "辨識",
-      "Estimated": "推算",
       "Oil": "石油",
       "Coin": "物資",
       "Gem": "鑽石",
@@ -3415,16 +3412,6 @@
       "Pending": "佇列中",
       "Waiting": "等待中",
       "NoTask": "無任務"
-    },
-    "ResourceSource": {
-      "Campaign": "出擊",
-      "Event": "活動圖",
-      "Build": "建造",
-      "Shop": "商店",
-      "ActionPoint": "行動力",
-      "OpSi": "大世界",
-      "Raid": "共鬥",
-      "Coalition": "聯合作戰"
     },
     "DeviceStatus": {
       "Refresh": "重新整理裝置狀態",

@@ -430,7 +430,7 @@ class Raid(MapOperation, RaidCombat, CampaignEvent):
                 if pt in [70000, 70001]:
                     continue
                 else:
-                    LogRes(self.config, 'Raid', ocr).Pt = pt
+                    LogRes(self.config, reader=ocr).Pt = pt
                     return pt
         else:
             logger.info(f'Raid {self.config.Campaign_Event} does not support PT ocr, skip')

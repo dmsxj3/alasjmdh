@@ -138,9 +138,9 @@ class ActionPointHandler(UI, MapEventHandler):
         if self.config.OS_ACTION_POINT_BOX_USE:
             total += int(np.sum(np.array(box) * tuple(ACTION_POINT_BOX.values())))
         oil = box[0]
-        LogRes(self.config, 'ActionPoint', ACTION_POINT_ITEMS.amount_ocr).Oil = oil
+        LogRes(self.config, reader=ACTION_POINT_ITEMS.amount_ocr).Oil = oil
         logger.info(f'Action points: {current}({total}), oil: {oil}')
-        LogRes(self.config, 'ActionPoint', OCR_ACTION_POINT_REMAIN).ActionPoint = {'Value': current, 'Total': total}
+        LogRes(self.config, reader=OCR_ACTION_POINT_REMAIN).ActionPoint = {'Value': current, 'Total': total}
         self.config.update()
         self._action_point_current = current
         self._action_point_box = box

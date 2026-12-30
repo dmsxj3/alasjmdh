@@ -89,7 +89,7 @@ class OSStatus(UI):
                 continue
             else:
                 break
-        LogRes(self.config, 'OpSi', OCR_SHOP_YELLOW_COINS).YellowCoin = yellow_coins
+        LogRes(self.config, reader=OCR_SHOP_YELLOW_COINS).YellowCoin = yellow_coins
 
         return yellow_coins
 
@@ -99,7 +99,7 @@ class OSStatus(UI):
         else:
             reader = OCR_SHOP_PURPLE_COINS
         amount = reader.ocr(self.device.image)
-        LogRes(self.config, 'OpSi', reader).PurpleCoin = amount
+        LogRes(self.config, reader=reader).PurpleCoin = amount
         return amount
 
     def os_shop_get_coins(self):

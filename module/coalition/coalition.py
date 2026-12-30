@@ -79,7 +79,7 @@ class Coalition(CoalitionCombat, CampaignEvent):
             pt = ocr.ocr(self.device.image)
             # 999999 seems to be a default value, wait
             if pt not in [999999]:
-                LogRes(self.config, 'Coalition', ocr).Pt = pt
+                LogRes(self.config, reader=ocr).Pt = pt
                 self.config.update()
                 break
         else:

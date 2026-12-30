@@ -37,7 +37,7 @@ class ShopStatus(UI):
             in:
         """
         amount = OCR_SHOP_GOLD_COINS.ocr(self.device.image)
-        LogRes(self.config, 'Shop', OCR_SHOP_GOLD_COINS).Coin = amount
+        LogRes(self.config, reader=OCR_SHOP_GOLD_COINS).Coin = amount
         self.config.update()
         return amount
 
@@ -49,10 +49,9 @@ class ShopStatus(UI):
         Pages:
             in: page_shop, medal shop
         """
-        source = 'Campaign' if reader is not None else 'Shop'
         reader = reader or OCR_SHOP_GEMS
         amount = reader.ocr(self.device.image)
-        LogRes(self.config, source, reader).Gem = amount
+        LogRes(self.config, reader=reader).Gem = amount
         self.config.update()
         return amount
 
@@ -65,7 +64,7 @@ class ShopStatus(UI):
             in: page_shop, medal shop
         """
         amount = OCR_SHOP_MEDAL.ocr(self.device.image)
-        LogRes(self.config, 'Shop', OCR_SHOP_MEDAL).Medal = amount
+        LogRes(self.config, reader=OCR_SHOP_MEDAL).Medal = amount
         self.config.update()
         return amount
 
@@ -78,7 +77,7 @@ class ShopStatus(UI):
             in: page_shop, merit shop
         """
         amount = OCR_SHOP_MERIT.ocr(self.device.image)
-        LogRes(self.config, 'Shop', OCR_SHOP_MERIT).Merit = amount
+        LogRes(self.config, reader=OCR_SHOP_MERIT).Merit = amount
         self.config.update()
         return amount
 
@@ -91,7 +90,7 @@ class ShopStatus(UI):
             in: page_shop, guild shop
         """
         amount = OCR_SHOP_GUILD_COINS.ocr(self.device.image)
-        LogRes(self.config, 'Shop', OCR_SHOP_GUILD_COINS).GuildCoin = amount
+        LogRes(self.config, reader=OCR_SHOP_GUILD_COINS).GuildCoin = amount
         self.config.update()
         return amount
 
@@ -104,7 +103,7 @@ class ShopStatus(UI):
             in: page_shop, core shop
         """
         amount = OCR_SHOP_CORE.ocr(self.device.image)
-        LogRes(self.config, 'Shop', OCR_SHOP_CORE).Core = amount
+        LogRes(self.config, reader=OCR_SHOP_CORE).Core = amount
         self.config.update()
         return amount
 

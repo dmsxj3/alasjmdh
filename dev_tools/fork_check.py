@@ -50,10 +50,8 @@ def check_dashboard(base, dev):
     labels = [('Overview', groups), ('Button', ['DashboardON', 'DashboardOFF'])]
     if dev:
         definitions = yaml.safe_load(Path('module/config/argument/gui.yaml').read_bytes())
-        labels.append(('Overview', ['Observed', 'Estimated', 'Changed']))
-        for section in ('ResourceSource', 'DeviceStatus'):
-            require(definitions.get(section), f'Missing GUI definitions: {section}')
-            labels.append((section, definitions[section]))
+        require(definitions.get('DeviceStatus'), 'Missing GUI definitions: DeviceStatus')
+        labels.append(('DeviceStatus', definitions['DeviceStatus']))
     for lang in ('en-US', 'ja-JP', 'zh-CN', 'zh-TW'):
         gui = load(f'module/config/i18n/{lang}.json')['Gui']
         for section, keys in labels:

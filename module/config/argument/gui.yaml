@@ -56,9 +56,6 @@ Overview:
   MonthsAgo:
   YearsAgo:
   NoData:
-  Changed:
-  Observed:
-  Estimated:
   Oil:
   Coin:
   Gem:
@@ -76,16 +73,6 @@ Overview:
   Pending:
   Waiting:
   NoTask:
-
-ResourceSource:
-  Campaign:
-  Event:
-  Build:
-  Shop:
-  ActionPoint:
-  OpSi:
-  Raid:
-  Coalition:
 
 DeviceStatus:
   Refresh:

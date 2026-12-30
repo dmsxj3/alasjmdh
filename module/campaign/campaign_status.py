@@ -57,7 +57,7 @@ class CampaignStatus(UI):
         if res:
             pt = int(res.group(1))
             logger.attr('Event_PT', pt)
-            LogRes(self.config, 'Event').Pt = pt
+            LogRes(self.config).Pt = pt
         else:
             logger.warning(f'Invalid pt result: {pt}')
             pt = 0
@@ -91,7 +91,7 @@ class CampaignStatus(UI):
                 _coin['Limit'] = limit
             if _coin['Value'] >= 100:
                 break
-        LogRes(self.config, 'Campaign', getattr(self, '_balance_reader', None)).Coin = _coin
+        LogRes(self.config, reader=getattr(self, '_balance_reader', None)).Coin = _coin
         if update:
             self.config.update()
 
@@ -161,7 +161,7 @@ class CampaignStatus(UI):
                 _oil['Limit'] = limit
             if _oil['Value'] >= 100:
                 break
-        LogRes(self.config, 'Campaign', getattr(self, '_balance_reader', None)).Oil = _oil
+        LogRes(self.config, reader=getattr(self, '_balance_reader', None)).Oil = _oil
         if update:
             self.config.update()
 

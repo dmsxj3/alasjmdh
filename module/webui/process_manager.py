@@ -16,7 +16,6 @@ from module.webui.fake_pil_module import *
 import_fake_pil_module()
 
 from module.logger import logger, set_file_logger, set_func_logger
-from module.log_res.log_res import LogRes, ResourceSample
 from module.submodule.submodule import load_mod
 from module.submodule.utils import get_available_func, get_available_mod, get_available_mod_func, get_config_mod, \
     get_func_mod, list_mod_instance
@@ -30,7 +29,6 @@ class ProcessManager:
         self.config_name = config_name
         self._renderable_queue: queue.Queue[ConsoleRenderable] = State.manager.Queue()
         self.renderables: List[ConsoleRenderable] = []
-        self._samples: Dict[str, ResourceSample] = {}
         self.renderables_max_length = 400
         self.renderables_reduce_length = 80
         self._process: Process = None
@@ -50,7 +48,6 @@ class ProcessManager:
                     ev,
                 ),
             )
-            self._samples.clear()
             self._process.start()
             self.start_log_queue_handler()
 
@@ -92,19 +89,10 @@ class ProcessManager:
                 log = self._renderable_queue.get(timeout=1)
             except queue.Empty:
                 continue
-            if isinstance(log, ResourceSample):
-                # Queue may still contain messages from a stopped worker.
-                if self._process is not None and log.pid == self._process.pid:
-                    self._samples[log.group] = log
-                continue
             self.renderables.append(log)
             if len(self.renderables) > self.renderables_max_length:
                 self.renderables = self.renderables[self.renderables_reduce_length :]
         logger.info("End of log queue handler loop")
-
-    @property
-    def dashboard_samples(self):
-        return self._samples.copy() if self.alive else {}
 
     @property
     def alive(self) -> bool:
@@ -161,8 +149,6 @@ class ProcessManager:
             from module.logger import console_hdlr
             logger.removeHandler(console_hdlr)
         set_func_logger(func=q.put)
-        LogRes.bind_worker(config_name, q)
-
         from module.config.config import AzurLaneConfig
 
         # Remove fake PIL module, because subprocess will use it

@@ -3395,9 +3395,6 @@
       "MonthsAgo": "Months ago",
       "YearsAgo": "Years ago",
       "NoData": "No data",
-      "Changed": "Changed",
-      "Observed": "Read",
-      "Estimated": "Est.",
       "Oil": "Oil",
       "Coin": "Coin",
       "Gem": "Gem",
@@ -3415,16 +3412,6 @@
       "Pending": "Pending",
       "Waiting": "Waiting",
       "NoTask": "No Task"
-    },
-    "ResourceSource": {
-      "Campaign": "Sortie",
-      "Event": "Event",
-      "Build": "Build",
-      "Shop": "Shop",
-      "ActionPoint": "AP",
-      "OpSi": "Op. Siren",
-      "Raid": "Raid",
-      "Coalition": "Coalition"
     },
     "DeviceStatus": {
       "Refresh": "Refresh device status",
