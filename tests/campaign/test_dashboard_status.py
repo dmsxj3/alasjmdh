@@ -94,6 +94,7 @@ class TestObservations(unittest.TestCase):
 
         task = object.__new__(CampaignRun)
         task.config = self.config
+        self.config.data['Dashboard']['Coin']['Limit'] = 8000
         task.device = NS(image=np.zeros((720, 1280, 3), dtype=np.uint8))
         task._bar_color = lambda: (82, 82, 82)
         model = Mock()
@@ -101,8 +102,28 @@ class TestObservations(unittest.TestCase):
         model.atomic_ocr_for_single_lines.side_effect = [['4800'], ['']]
         with patch('module.ocr.ocr.OCR_MODEL', NS(azur_lane=model)):
             self.assertEqual(task.get_coin(), 4800)
+        self.assertNotIn('Dashboard.Coin.Limit', self.config.modified)
+        self.assertEqual(self.config.data['Dashboard']['Coin']['Limit'], 8000)
         sample = self.queue.get_nowait()
         self.assertEqual((sample.group, sample.amount, sample.source), ('Coin', 4800, 'Campaign'))
+
+    def test_oil_captures_balance_before_limit(self):
+        from module.campaign.run import CampaignRun
+
+        task = object.__new__(CampaignRun)
+        task.config = self.config
+        self.config.data['Dashboard']['Oil']['Limit'] = 16000
+        task.device = NS(image=np.zeros((720, 1280, 3), dtype=np.uint8))
+        task._bar_color = lambda: (82, 82, 82)
+        task.appear = lambda *args, **kwargs: True
+        model = Mock()
+        model.atomic_ocr_for_single_lines.side_effect = [['9000'], ['']]
+        with patch('module.ocr.ocr.OCR_MODEL', NS(azur_lane=model)):
+            self.assertEqual(task.get_oil(), 9000)
+        self.assertNotIn('Dashboard.Oil.Limit', self.config.modified)
+        self.assertEqual(self.config.data['Dashboard']['Oil']['Limit'], 16000)
+        sample = self.queue.get_nowait()
+        self.assertEqual((sample.group, sample.amount, sample.source), ('Oil', 9000, 'Campaign'))
 
     def test_queue_isolation(self):
         with patch.object(State, 'manager', NS(Queue=lambda: self.queue)):
@@ -237,8 +258,13 @@ class TestDevicePanel(unittest.TestCase):
         gui.alas_config = NS(read_file=Mock(return_value=self.cfg))
         args = json.loads(Path('module/config/argument/args.json').read_bytes())
         state = args['ModHandler']['ModHandler']['CurrentState']
+        class EmptyPin:
+            def __getitem__(self, name):
+                return None
+
         with patch.object(session, '_active_session_cls', [ThreadBasedSession]), \
                 patch.object(app, 't', lambda key, *args: key), \
+                patch.object(app, 'pin', EmptyPin()), \
                 patch('subprocess.run', side_effect=AssertionError('Unexpected device access')):
             gui.refresh_mod_handler_state(self.cfg, 'ModHandler')
             gui.set_group(['ModHandler'], {'CurrentState': state}, self.cfg, 'ModHandler')
@@ -255,6 +281,30 @@ class TestDevicePanel(unittest.TestCase):
             gui.alas_name = 'other'
             click(0)
             gui.alas_config.read_file.assert_called_once_with('test')
+
+    def test_status_config_uses_visible_unsaved_values(self):
+        gui = object.__new__(app.AlasGUI)
+        disk = profile()
+        disk_on_keys = disk['ModHandler']['ModHandler']['OnKeys']
+        gui.alas_config = NS(read_file=Mock(return_value=profile()))
+
+        class VisiblePin:
+            values = {
+                'ModHandler_ModHandler_PackageName': 'game.visible',
+                'ModHandler_ModHandler_PrefsFile': 'visible_prefs',
+                'ModHandler_ModHandler_OffKeys': 'a=0',
+                'ModHandler_ModHandler_OnKeys': 'a=2',
+            }
+
+            def __getitem__(self, name):
+                return self.values.get(name)
+
+        with patch.object(app, 'pin', VisiblePin()):
+            config = gui._mod_handler_status_config('test')
+        self.assertEqual(config['ModHandler']['ModHandler']['PackageName'], 'game.visible')
+        self.assertEqual(config['ModHandler']['ModHandler']['PrefsFile'], 'visible_prefs')
+        self.assertEqual(config['ModHandler']['ModHandler']['OnKeys'], 'a=2')
+        self.assertEqual(disk['ModHandler']['ModHandler']['OnKeys'], disk_on_keys)
 
 
 class TestForeground(unittest.TestCase):

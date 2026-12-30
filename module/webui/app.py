@@ -15,6 +15,7 @@ import_fake_pil_module()
 
 from pywebio import config as webconfig
 from pywebio.input import file_upload, input, input_group, select
+from pywebio.exceptions import SessionException
 from pywebio.output import (
     Output,
     clear,
@@ -407,7 +408,7 @@ class AlasGUI(Frame):
         def refresh():
             if (name, mod) != (self.alas_name, self.alas_mod):
                 return
-            config = self.alas_config.read_file(name)
+            config = self._mod_handler_status_config(name)
             self.refresh_mod_handler_state(config, 'ModHandler', force=True)
             if (name, mod) == (self.alas_name, self.alas_mod):
                 kwargs['value'] = deep_get(config, 'ModHandler.ModHandler.CurrentState', 'icon_unknown')
@@ -415,6 +416,25 @@ class AlasGUI(Frame):
                     content().show()
 
         return put_scope('device_status', [content()])
+
+    def _mod_handler_status_config(self, name):
+        """Build a read-only status config using currently visible, unsaved form values."""
+        config = self.alas_config.read_file(name)
+        paths = (
+            ('Alas.Emulator.Serial', 'Alas_Emulator_Serial'),
+            ('ModHandler.ModHandler.PackageName', 'ModHandler_ModHandler_PackageName'),
+            ('ModHandler.ModHandler.PrefsFile', 'ModHandler_ModHandler_PrefsFile'),
+            ('ModHandler.ModHandler.OffKeys', 'ModHandler_ModHandler_OffKeys'),
+            ('ModHandler.ModHandler.OnKeys', 'ModHandler_ModHandler_OnKeys'),
+        )
+        for path, pin_name in paths:
+            try:
+                value = pin[pin_name]
+            except (SessionException, AssertionError):
+                continue
+            if value is not None:
+                deep_set(config, path, value)
+        return config
 
     @use_scope("groups")
     def set_group(self, group, arg_dict, config, task):
