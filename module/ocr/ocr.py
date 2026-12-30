@@ -100,6 +100,9 @@ class Ocr:
 
         result_list = self.cnocr.atomic_ocr_for_single_lines(image_list, self.alphabet)
         result_list = [''.join(result) for result in result_list]
+        # Keep the raw first result so dashboard readers can distinguish a blank
+        # crop from a printed zero after Digit converts both to int 0.
+        self.first_result_valid = bool(result_list and result_list[0])
         result_list = [self.after_process(result) for result in result_list]
 
         if len(self.buttons) == 1:

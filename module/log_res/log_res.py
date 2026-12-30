@@ -12,10 +12,12 @@ class LogRes:
     """
     YellowCoin: list
 
-    def __init__(self, config):
-        self.__dict__['config'] = config
+    def __init__(self, config, reader=None):
+        self.__dict__.update(config=config, valid=getattr(reader, 'first_result_valid', True))
 
     def __setattr__(self, key, value):
+        if self.valid is False:
+            return
         if key in self.groups:
             _key_group = f'Dashboard.{key}'
             original = deep_get(self.config.data, keys=_key_group)

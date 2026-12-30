@@ -71,6 +71,8 @@ class CampaignStatus(UI):
             int: Coin amount
         """
         _coin = {}
+        self._balance_reader = None
+        self._ocr_valid = {}
         timeout = Timer(1, count=2).start()
         while 1:
             if skip_first_screenshot:
@@ -82,13 +84,14 @@ class CampaignStatus(UI):
                 logger.warning('Get coin timeout')
                 break
 
-            _coin = {
-                'Value': self._get_num(OCR_COIN_AREA, 'OCR_COIN'),
-                'Limit': self._get_num(OCR_COIN_LIMIT, 'OCR_COIN_LIMIT')
-            }
+            value = self._get_num(OCR_COIN_AREA, 'OCR_COIN')
+            limit = self._get_num(OCR_COIN_LIMIT, 'OCR_COIN_LIMIT')
+            _coin = {'Value': value}
+            if self._ocr_valid.get('OCR_COIN_LIMIT', True):
+                _coin['Limit'] = limit
             if _coin['Value'] >= 100:
                 break
-        LogRes(self.config).Coin = _coin
+        LogRes(self.config, reader=getattr(self, '_balance_reader', None)).Coin = _coin
         if update:
             self.config.update()
 
@@ -122,7 +125,11 @@ class CampaignStatus(UI):
             logger.warning(f'Unexpected OCR_OIL_CHECK color')
             ocr = Digit(_button, name=name, letter=(247, 247, 247), threshold=128)
 
-        return ocr.ocr(self.device.image)
+        if _button is OCR_OIL or _button is OCR_COIN_AREA:
+            self._balance_reader = ocr
+        result = ocr.ocr(self.device.image)
+        self._ocr_valid[name] = getattr(ocr, 'first_result_valid', True)
+        return result
 
     def get_oil(self, skip_first_screenshot=True, update=False):
         """
@@ -130,6 +137,8 @@ class CampaignStatus(UI):
             int: Oil amount
         """
         _oil = {}
+        self._balance_reader = None
+        self._ocr_valid = {}
         timeout = Timer(1, count=2).start()
         while 1:
             if skip_first_screenshot:
@@ -145,13 +154,14 @@ class CampaignStatus(UI):
                 logger.warning('Get oil timeout')
                 break
 
-            _oil = {
-                'Value': self._get_num(OCR_OIL, 'OCR_OIL'),
-                'Limit': self._get_num(OCR_OIL_LIMIT, 'OCR_OIL_LIMIT')
-            }
+            value = self._get_num(OCR_OIL, 'OCR_OIL')
+            limit = self._get_num(OCR_OIL_LIMIT, 'OCR_OIL_LIMIT')
+            _oil = {'Value': value}
+            if self._ocr_valid.get('OCR_OIL_LIMIT', True):
+                _oil['Limit'] = limit
             if _oil['Value'] >= 100:
                 break
-        LogRes(self.config).Oil = _oil
+        LogRes(self.config, reader=getattr(self, '_balance_reader', None)).Oil = _oil
         if update:
             self.config.update()
 
