@@ -795,7 +795,6 @@ class AlasGUI(Frame):
         _num = 10000 if num is None else num
         _arg_group = self._log.dashboard_arg_group if groups_to_display is None else groups_to_display
         time_now = datetime.now().replace(microsecond=0)
-        samples = getattr(getattr(self, 'alas', None), 'dashboard_samples', {})
         for group_name in _arg_group:
             group = deep_get(d=self.alas_config.data, keys=f'Dashboard.{group_name}')
             if group is None:
@@ -818,25 +817,19 @@ class AlasGUI(Frame):
             else:
                 value_limit = ''
                 value_total = ''
-            # A sample can arrive before config.load(). Never label an old balance as fresh.
-            sample = samples.get(group_name)
-            if sample and sample.amount != group['Value']:
-                sample = None
+            # value = value + value_limit + value_total
+
             value_time = group['Record']
-            caption = t(f'Gui.Overview.{group_name}')
-            if value_time in (None, datetime(2020, 1, 1), datetime(2023, 1, 1)):
-                if not sample:
-                    value = 'None'
-                    caption += ' · ' + timedelta_to_text()
+            if value_time is None or value_time == datetime(2020, 1, 1, 0, 0, 0):
+                value_time = datetime(2023, 1, 1, 0, 0, 0)
+
+            # Handle time delta
+            if value_time == datetime(2023, 1, 1, 0, 0, 0):
+                value = 'None'
+                delta = timedelta_to_text()
             else:
                 delta = timedelta_to_text(time_delta(value_time - time_now))
-                caption += f" · {t('Gui.Overview.Changed')} {delta}"
-            if sample:
-                fmt = '%H:%M:%S' if sample.when.date() == time_now.date() else '%m-%d %H:%M'
-                kind = 'Estimated' if sample.estimated else 'Observed'
-                source = t(f'Gui.ResourceSource.{sample.source}')
-                caption += f"\n{t('Gui.Overview.' + kind)} {sample.when:{fmt}} · {source}"
-            display = (value, value_limit, value_total, caption, group['Color'])
+            display = (value, value_limit, value_total, delta, group['Color'])
             if self._log.last_display_time.get(group_name) == display and not self._log.first_display:
                 continue
             self._log.last_display_time[group_name] = display
@@ -871,7 +864,9 @@ class AlasGUI(Frame):
                                                          ).style(limit_style),
                                             ],
                                         ).style('grid-template-columns:min-content auto;align-items: baseline;'),
-                                        put_text(caption).style('---dashboard-help--')
+                                        put_text(
+                                            t(f'Gui.Overview.{group_name}') + " - " + delta
+                                        ).style('---dashboard-help--')
                                     ],
                                     size="auto auto",
                                 ),

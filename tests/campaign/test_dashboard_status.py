@@ -135,7 +135,7 @@ class TestObservations(unittest.TestCase):
                     worker.terminate()
                     worker.join()
 
-    def test_caption_repaint_and_stale_sample(self):
+    def test_original_caption_ignores_live_sample(self):
         cfg = self.config
         cfg.data['Dashboard']['Coin'].update(Value=500, Record=datetime(2026, 2, 1))
         data = {}
@@ -153,19 +153,17 @@ class TestObservations(unittest.TestCase):
                             put_column=Mock(), put_text=text, put_scope=Mock(), put_html=Mock(),
                             t=lambda key: key), patch.object(app, 'datetime', wraps=datetime) as clock:
             clock.now.return_value = now
-            self.assertIn('Changed', render())
-            data['Coin'] = ResourceSample(1, 'Coin', 500, now, 'Shop', False)
             caption = render()
-            self.assertIn('Observed 14:03:00', caption)
-            self.assertIn('Source.Shop', caption)
+            self.assertIn('Gui.Overview.Coin - ', caption)
+            data['Coin'] = ResourceSample(1, 'Coin', 500, now, 'Shop', False)
             self.assertEqual(render(), '')
             data['Coin'] = data['Coin']._replace(when=now - timedelta(seconds=1))
-            self.assertIn('14:02:59', render())
+            self.assertEqual(render(), '')
             data['Coin'] = data['Coin']._replace(amount=999)
-            self.assertNotIn('Observed', render())
+            self.assertEqual(render(), '')
             cfg.data['Dashboard']['Coin'].update(Value=0, Record=None)
             data['Coin'] = data['Coin']._replace(amount=0)
-            self.assertTrue(render().startswith('Gui.Overview.Coin\nGui.Overview.Observed'))
+            self.assertIn('Gui.Overview.Coin', render())
 
 
 class TestDevicePanel(unittest.TestCase):
