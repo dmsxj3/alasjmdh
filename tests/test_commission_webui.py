@@ -58,8 +58,20 @@ class TestCommissionPage(unittest.TestCase):
             button = next(b for b in tools if b["buttons"][0]["label"] == "Gui.CommissionEfficiency.Title")
             web.callbacks[button["callback_id"]][0](0)
             self.assertEqual(analyze.call_args[0][0], [self.log])
-            self.assertIn("Gui.CommissionEfficiency.NoScans", str(web.get_task_commands()))
-            refresh = list(web.callbacks.values())[-1][0]
+            commands = web.get_task_commands()
+            self.assertIn("Gui.CommissionEfficiency.NoScans", str(commands))
+            controls = next(cmd["spec"]["contents"] for cmd in commands
+                            if cmd["spec"].get("dom_id") == "pywebio-scope-commission_filters")
+            checkbox = next(c["input"] for c in controls if c.get("input", {}).get("type") == "checkbox")
+            self.assertTrue(checkbox["options"][0]["selected"])
+            binding = next(c["spec"] for c in commands if c["command"] == "pin_onchange"
+                           and c["spec"]["name"] == checkbox["name"])
+            toggle = web.callbacks[binding["callback_id"]][0]
+            refresh = web.callbacks[next(c["callback_id"] for c in controls if c["type"] == "buttons")][0]
+            self.assertTrue(analyze.call_args[1]["exclude_opsi"])
+            toggle([])
+            self.assertFalse(analyze.call_args[1]["exclude_opsi"])
+            web.get_task_commands()
             next_day = self.root / "2027-01-02_test_1.txt"
             next_day.touch()
             refresh(1)
@@ -70,11 +82,16 @@ class TestCommissionPage(unittest.TestCase):
             self.assertTrue(all(s["attributes"]["value"] == "2027-01-02" for s in selectors))
             refresh(3)
             self.assertEqual(analyze.call_args[0][0], [self.log, next_day])
+            self.assertFalse(analyze.call_args[1]["exclude_opsi"])
+            toggle([True])
+            self.assertEqual(analyze.call_args[0][0], [self.log, next_day])
+            self.assertTrue(analyze.call_args[1]["exclude_opsi"])
             web.get_task_commands()
             gui.scope_clear()
             gui.alas_name = "test_2"
             refresh(1)
-            self.assertEqual(analyze.call_count, 3)
+            toggle([])
+            self.assertEqual(analyze.call_count, 5)
             self.assertFalse(gui.alas.mock_calls)
         self.assertEqual(self.log.read_bytes(), b"")
 
@@ -100,16 +117,25 @@ class TestCommissionPage(unittest.TestCase):
         end = "<<< CAMPAIGN END >>>"
         lines = (board + start + ["[OCR_OIL 0.1s] 200", "[BattleUI] PAUSE", end]
                  + start + ["[OCR_OIL 0.1s] 169", "[BattleUI] PAUSE", "Combat end.", "[OCR_OIL 0.1s] 162", end]
-                 + start + ["[OCR_OIL 0.1s] 152", "[BattleUI] PAUSE", end] + board)
+                 + start + ["[OCR_OIL 0.1s] 152", "[BattleUI] PAUSE", end] + board
+                 + ["Scheduler: Start task `OpsiDaily`", "Combat end.", "Scheduler: End task `OpsiDaily`"]
+                 + start + ["[OCR_OIL 0.1s] 132", "[BattleUI] PAUSE", end] + board)
         with self.log.open("w", encoding="utf-8") as stream:
             for i, body in enumerate(lines):
                 stamp = datetime(2027, 1, 1) + timedelta(seconds=i)
                 print(f"{stamp}.000 | INFO | {body}", file=stream)
         data = commission.analyze_dashboard([self.log])
+        unfiltered = commission.analyze_dashboard([self.log], exclude_opsi=False)
         for language in ("zh-CN", "zh-TW", "en-US", "ja-JP"):
             labels = json.loads(Path(f"module/config/i18n/{language}.json").read_bytes())["Gui"]["CommissionEfficiency"]
             with patch.object(commission, "t", lambda key, *a: labels[key.split(".")[-1]].format(*a)):
                 html = commission._report("test_1", ["2027-01-01"], *data)
+                full = commission._report("test_1", ["2027-01-01"], *unfiltered)
+            self.assertIn(labels["OpsiExcluded"].format(1), html)
+            self.assertIn("<td>" + labels["OpsiCombat"] + "</td>", html)
+            self.assertNotIn("≈ —", html)
+            self.assertNotIn(labels["OpsiExcluded"].format(1), full)
+            self.assertIn("≈ 17.00", full)
             self.assertIn(labels["Entry"].format(10), html)
             self.assertIn(labels["EstimateCount"].format(1, 1, 1), html)
             self.assertIn(labels["WithInference"], html)

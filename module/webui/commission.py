@@ -4,11 +4,11 @@ from html import escape
 from pathlib import Path
 
 from pywebio.output import clear, put_buttons, put_html, put_scope, put_text, toast, use_scope
-from pywebio.pin import pin, pin_update
+from pywebio.pin import pin, pin_on_change, pin_update
 
 from dev_tools.commission_efficiency import ENTRY_OIL, analyze_dashboard
 from module.webui.lang import t
-from module.webui.pin import put_select
+from module.webui.pin import put_checkbox, put_select
 from module.webui.utils import filepath_css
 
 
@@ -56,6 +56,7 @@ def _basis(row, averages):
         return " · ".join(parts)
     reasons = row["invalid_reasons"]
     for reason, label in (
+        ("opsi_combat", "OpsiCombat"),
         ("map_changed_between_scans", "Mixed"), ("no_complete_sortie", "NoSortie"),
         ("commission_uncertain", "Uncertain"), ("baseline_uncertain", "Uncertain"),
         ("sortie_incomplete", "Interrupted"), ("incomplete_scan", "Interrupted"),
@@ -92,7 +93,7 @@ def _details(intervals, averages):
         start, end = row["interval_start"], row["interval_end"]
         period = start[:16] + " – " + (end[11:16] if end[:10] == start[:10] else end[:16])
         oil = _number(row["reference_oil"])
-        if row["estimated_sorties"]:
+        if row["reference_oil"] is not None and row["estimated_sorties"]:
             oil = "≈ " + oil
         rows.append([period, ", ".join(row["map_names_seen"]) or "—", row["sortie_count"],
                      row["confirmed_new_count"], oil, _basis(row, averages)])
@@ -123,7 +124,10 @@ def _report(name, days, measured, reference, intervals):
     counts = _label("EstimateCount", reference["measured"], reference["inferred"], reference["estimated"])
     observed = _label("Observed", measured["observed_new_total"], measured["observed_uncertain_total"],
                       len(intervals), len(intervals) - reference["intervals"])
-    rules = [_label("Formula"), _label("Method")]
+    excluded = measured["invalid_reason_counts"].get("opsi_combat", 0)
+    if excluded:
+        observed += " " + _label("OpsiExcluded", excluded)
+    rules = [_label("Formula"), _label("Method"), _label("OpsiRule")]
     return (meta + f'<div class="ce-rates">{actual}{inferred}{combined}</div><p>{counts}</p><p>{observed}</p>'
             + _comparison(measured, reference)
             + _details(intervals, reference["averages"])
@@ -138,6 +142,12 @@ def show_commission_efficiency(gui):
         put_text(_label("NoLogs", name))
         return
     dates = sorted(logs)
+    exclude_opsi = True
+
+    def set_filter(value):
+        nonlocal exclude_opsi
+        exclude_opsi = bool(value)
+        analyze("Analyze")
 
     def analyze(action):
         nonlocal dates
@@ -182,7 +192,7 @@ def show_commission_efficiency(gui):
             put_text(_label("Progress", index, total), scope=output)
 
         try:
-            report = analyze_dashboard([current[d] for d in days], progress=progress)
+            report = analyze_dashboard([current[d] for d in days], progress=progress, exclude_opsi=exclude_opsi)
             html = _report(name, days, *report)
         except InterruptedError:
             return
@@ -200,8 +210,12 @@ def show_commission_efficiency(gui):
         put_scope("commission_filters", [
             put_select("commission_from", options=dates[::-1], value=dates[-1], label=_label("From")),
             put_select("commission_to", options=dates[::-1], value=dates[-1], label=_label("To")),
+            put_checkbox("commission_exclude_opsi", options=[
+                dict(label=_label("ExcludeOpsi"), value=True, selected=exclude_opsi)
+            ]),
             put_buttons(buttons, onclick=analyze, group=True),
         ])
         with use_scope() as output:
             gui.scope_add("commission_page", output)
+            pin_on_change("commission_exclude_opsi", set_filter, clear=True)
             analyze("Latest")

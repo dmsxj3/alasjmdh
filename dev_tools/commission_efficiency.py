@@ -233,6 +233,7 @@ class CampaignLog:
     orphan_ends: list = field(default_factory=list)
     anomalies: list = field(default_factory=list)
     invalid_cards: dict = field(default_factory=dict)
+    opsi_after_scan: set = field(default_factory=set)
 
 
 def _read_log(path, compact):
@@ -241,6 +242,7 @@ def _read_log(path, compact):
     active = None
     showing = urgent = False
     board = None
+    in_opsi = False
     previous_time = None
     follows_end = False
     previous_line = event_stage = None
@@ -259,7 +261,7 @@ def _read_log(path, compact):
 
     def consume(line, raw, parsed):
         nonlocal active, showing, urgent, board, previous_time, follows_end
-        nonlocal previous_line, event_stage, preparation_stopped
+        nonlocal previous_line, event_stage, preparation_stopped, in_opsi
         previous, previous_line = previous_line, parsed
         if parsed:
             stamp, body = parsed
@@ -268,10 +270,14 @@ def _read_log(path, compact):
 
         # Older logs put the stage heading immediately before Count. Event
         # headings such as B3 need the matching folder from this task.
-        if body.startswith("Stage name "):
-            event_stage = LEGACY_EVENT.fullmatch(body)
-        elif event_stage and body.startswith(("Scheduler: Start task", "Scheduler: End task", "COMMISSION SCAN")):
+        if stamp and body.startswith(("Scheduler: Start task", "Scheduler: End task")):
+            in_opsi = body.startswith("Scheduler: Start task `Opsi")
             event_stage = None
+        elif in_opsi and board and body == "Combat end." and stamp:
+            # A visit to the shop or a task without combat does not mix drops.
+            data.opsi_after_scan.add(board)
+        elif body.startswith("Stage name "):
+            event_stage = LEGACY_EVENT.fullmatch(body)
 
         run = None
         if body.startswith("Campaign run:") and stamp:
@@ -298,6 +304,8 @@ def _read_log(path, compact):
             previous_time = stamp
             return
         if stamp and body == "COMMISSION SCAN":
+            in_opsi = False
+            event_stage = None
             follows_end = False
             finish()
             board, showing, urgent = line, False, False
@@ -377,7 +385,7 @@ def _read_log(path, compact):
 
 # Only the dashboard uses the cache. CLI evidence still includes every battle and reading.
 # Bump the format when changing the extracted facts, not for display changes.
-_CACHE_VERSION = 2
+_CACHE_VERSION = 3
 _Run = collections.namedtuple("_Run", (
     "start_line start_time end_time map_name complete duration_seconds anomaly_flags "
     "oil_reasons oil_valid oil_used full_oil_used missing_final_oil continued "
@@ -398,17 +406,18 @@ def _pack_log(snapshots, data):
         for s in snapshots
     ]
     runs = [[getattr(s, k) for k in _Run._fields] for s in data.sorties]
-    return [boards, runs, data.ends, data.orphan_ends, data.anomalies, list(data.invalid_cards.items())]
+    return [boards, runs, data.ends, data.orphan_ends, data.anomalies,
+            list(data.invalid_cards.items()), sorted(data.opsi_after_scan)]
 
 
 def _unpack_log(path, facts):
-    boards, runs, ends, orphans, anomalies, invalid = facts
+    boards, runs, ends, orphans, anomalies, invalid, opsi = facts
     snapshots = [
         ScanSnapshot(str(path), index, timestamp, line, scan_complete=complete,
                      urgent_all=[CommissionEntry(**item) for item in entries])
         for index, timestamp, line, complete, entries in boards
     ]
-    return snapshots, CampaignLog([_Run(*r) for r in runs], ends, orphans, anomalies, dict(invalid))
+    return snapshots, CampaignLog([_Run(*r) for r in runs], ends, orphans, anomalies, dict(invalid), set(opsi))
 
 
 def _cached_log(path):
@@ -567,7 +576,10 @@ def _records(path, tracker, compact=False):
             aborted.append(scan.source_line)
             continue
         if previous:
-            yield _interval(previous, scan, data, aborted)
+            interval = _interval(previous, scan, data, aborted)
+            if compact and previous.source_line in data.opsi_after_scan:
+                interval["opsi_combat"] = True
+            yield interval
         previous, aborted = scan, []
     for s in data.sorties:
         if compact:
@@ -609,12 +621,18 @@ def _totals(rows):
                 full_efficiency=10000*full_n/full_oil if full_oil else None)
 
 
+def _measured_totals(valid):
+    by_map = collections.defaultdict(list)
+    for row in valid:
+        by_map[row["map_name"]].append(row)
+    return dict(_totals(valid), by_map={m: _totals(rs) for m, rs in sorted(by_map.items())})
+
+
 def analyze_files(paths, reset_between_files=False, stream=None, *, compact=False, progress=None):
     """Keep CLI evidence by default. The UI can discard raw board and battle details."""
     records = []
     summary = collections.Counter()
     reasons = collections.Counter()
-    by_map = collections.defaultdict(list)
     times = collections.defaultdict(list)
     valid = []
     tracker = CandidateTracker()
@@ -660,18 +678,16 @@ def analyze_files(paths, reset_between_files=False, stream=None, *, compact=Fals
                     interrupted.update(row["sortie_start_lines"])
                 if row["valid"]:
                     valid.append(row)
-                    by_map[row["map_name"]].append(row)
     result = {key: summary[key] for key in (
         "file_count", "scan_count", "complete_scan_count", "observed_new_total", "observed_uncertain_total",
         "sortie_count", "oil_valid_sortie_count", "interval_count", "single_map_interval_count",
         "map_changed_interval_count", "unknown_interval_count", "interval_confirmed_total",
         "uncertain_total", "oil_invalid_interval_count", "invalid_sortie_oil_interval_count"
     )}
-    result.update(_totals(valid))
+    result.update(_measured_totals(valid))
     result["unknown_map_interval_count"] = result.pop("unknown_interval_count")
     result["invalid_interval_count"] = summary["interval_count"] - len(valid)
     result["invalid_reason_counts"] = dict(reasons)
-    result["by_map"] = {m: _totals(rs) for m, rs in sorted(by_map.items())}
     result["duration_seconds"] = {m: _times(ts) for m, ts in sorted(times.items())}
     return records, result
 
@@ -690,15 +706,8 @@ def _reference_totals(rows, field="reference_oil"):
 _last_report = (None, None)
 
 
-def analyze_dashboard(paths, progress=None):
-    """Read-only report for one profile. Retain only the most recent result in memory."""
-    global _last_report
-    paths = sorted(Path(p).resolve() for p in paths)
-    signature = [(p, _signature(p)) for p in paths]
-    previous, report = _last_report
-    if signature == previous:
-        return report
-
+def _dashboard_data(paths, progress):
+    """Single-sortie oil samples are independent of commission attribution."""
     records, measured = analyze_files(paths, compact=True, progress=progress)
     samples = collections.defaultdict(list)
     intervals = []
@@ -709,29 +718,58 @@ def analyze_dashboard(paths, progress=None):
             samples[row["map_name"]].append(row["oil_used"] + ENTRY_OIL)
 
     averages = {name: sum(values) / len(values) for name, values in samples.items()}
-    by_map = collections.defaultdict(list)
-    for row in intervals:
+    mixed = []
+    for index, row in enumerate(intervals):
+        opsi = row.pop("opsi_combat", False)
         name = row["map_name"]
         row["reference_oil"] = row["inferred_oil"]
         row["estimated_sorties"] = 0
         if row["map_status"] != "single_map":
             continue
-        by_map[name].append(row)
         # Only the unresolved sorties need the mean. It already includes entry.
         if row["resolved_oil"] is not None and row["inferred_oil"] is None and name in averages:
             row["estimated_sorties"] = len(row["invalid_oil_lines"]) - row["inferred_sorties"]
             row["reference_oil"] = row["resolved_oil"] + row["estimated_sorties"] * averages[name]
+        if opsi and row["reference_oil"] is not None:
+            mixed.append(index)
+    return measured, intervals, averages, {k: len(v) for k, v in samples.items()}, mixed
 
+
+def analyze_dashboard(paths, progress=None, *, exclude_opsi=True):
+    """Reuse the last date range when toggling the Operation Siren filter."""
+    global _last_report
+    paths = sorted(Path(p).resolve() for p in paths)
+    signature = [(p, _signature(p)) for p in paths]
+    previous, data = _last_report
+    if signature != previous:
+        data = _dashboard_data(paths, progress)
+        _last_report = signature, data
+    measured, intervals, averages, sample_counts, mixed = data
+
+    if exclude_opsi and mixed:
+        # Preserve observations and the original report for the unfiltered view.
+        intervals = intervals.copy()
+        for index in mixed:
+            row = intervals[index]
+            intervals[index] = dict(row, valid=False, invalid_reasons=row["invalid_reasons"] + ["opsi_combat"],
+                                    inferred_oil=None, reference_oil=None, efficiency=None, full_efficiency=None)
+        valid = [r for r in intervals if r["valid"]]
+        measured = dict(measured, **_measured_totals(valid))
+        measured["invalid_interval_count"] = len(intervals) - len(valid)
+        measured["invalid_reason_counts"] = dict(measured["invalid_reason_counts"], opsi_combat=len(mixed))
+
+    by_map = collections.defaultdict(list)
+    for row in intervals:
+        if row["map_status"] == "single_map":
+            by_map[row["map_name"]].append(row)
     reference = _reference_totals(intervals)
     reference["by_map"] = {name: _reference_totals(rows) for name, rows in sorted(by_map.items())}
     reference["with_inference"] = _reference_totals(intervals, "inferred_oil")
     for name, rows in by_map.items():
         reference["by_map"][name]["with_inference"] = _reference_totals(rows, "inferred_oil")
     reference["averages"] = averages
-    reference["sample_counts"] = {name: len(values) for name, values in samples.items()}
-    report = measured, reference, intervals
-    _last_report = signature, report
-    return report
+    reference["sample_counts"] = sample_counts
+    return measured, reference, intervals
 
 
 def main(argv=None):

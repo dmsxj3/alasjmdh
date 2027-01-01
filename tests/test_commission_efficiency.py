@@ -487,6 +487,41 @@ class TestEfficiency(unittest.TestCase):
         self.assertEqual((ref["inferred"], ref["estimated"]), (0, 1))
         self.assertEqual(rows[0]["reference_oil"], 17)
 
+    def test_opsi_filter_uses_actual_combat_inside_task_boundaries(self):
+        for task in ("OpsiHazard1Leveling", "OpsiExplore", "OpsiDaily"):
+            start = "Scheduler: Start task `" + task + "`"
+            end = "Scheduler: End task `" + task + "`"
+            for events, excluded in (([start, DONE, DONE, end], True), ([start, end, DONE], False),
+                                     ([start, "Scheduler: Start task `Event2`", DONE], False),
+                                     (["Task call: " + task, DONE], False)):
+                self.write(scan() + sortie() + events + scan(card()) + sortie() + scan(card()))
+                m, ref, rows = analyze_dashboard([self.path])
+                self.assertEqual(m["valid_interval_count"], 1 if excluded else 2)
+                self.assertEqual(ref["intervals"], m["valid_interval_count"])
+                self.assertEqual(ref["with_inference"]["intervals"], ref["intervals"])
+                self.assertEqual(ref["new"], 0 if excluded else 1)
+                self.assertEqual(m["observed_new_total"], 1)
+                self.assertEqual("opsi_combat" in rows[0]["invalid_reasons"], excluded)
+                self.assertTrue(rows[1]["valid"])
+
+    def test_opsi_toggle_preserves_inference_means_and_disk_cache(self):
+        mixed = ["Scheduler: Start task `OpsiExplore`", DONE, "Scheduler: End task `OpsiExplore`"]
+        missing = [RUN, ENTER, "BATTLE_0", oil(200), START, END]
+        self.write(scan() + mixed + missing + [RUN, ENTER] + sortie(169, 162)[1:] + scan(card())
+                   + missing + mixed + scan(card()))
+        m, ref, rows = analyze_dashboard([self.path])
+        self.assertEqual(m["invalid_reason_counts"]["opsi_combat"], 2)
+        self.assertEqual((ref["intervals"], ref["by_map"]["2-4"]["intervals"]), (0, 0))
+        self.assertIsNone(ref["with_inference"]["efficiency"])
+        self.assertEqual(ref["averages"], {"2-4": 17})
+        with patch.object(efficiency, "analyze_files", side_effect=AssertionError("reparsed")):
+            _, all_ref, _ = analyze_dashboard([self.path], exclude_opsi=False)
+            self.assertEqual((all_ref["runs"], all_ref["inferred"], all_ref["estimated"]), (3, 1, 1))
+            self.assertEqual(analyze_dashboard([self.path]), (m, ref, rows))
+        with patch.object(efficiency, "_last_report", (None, None)), \
+                patch.object(efficiency, "_read_log", side_effect=AssertionError("reread")):
+            self.assertEqual(analyze_dashboard([self.path]), (m, ref, rows))
+
     def test_cache_reuses_only_unchanged_logs_and_refreshes_after_append(self):
         second = self.folder / "2026-12-31_71测试.txt"
         self.write(scan(card()) + sortie() + scan())

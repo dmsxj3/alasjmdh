@@ -78,6 +78,7 @@ CommissionEfficiency:
   Title:
   From:
   To:
+  ExcludeOpsi:
   Analyze:
   Latest:
   Week:
@@ -95,6 +96,7 @@ CommissionEfficiency:
   RunCount:
   NoData:
   Observed:
+  OpsiExcluded:
   EstimateCount:
   NoScans:
   Maps:
@@ -107,6 +109,7 @@ CommissionEfficiency:
   Rules:
   Formula:
   Method:
+  OpsiRule:
   Entry:
   Details:
   Interval:
@@ -117,6 +120,7 @@ CommissionEfficiency:
   InferredCount:
   Filled:
   NoSortie:
+  OpsiCombat:
   Mixed:
   Uncertain:
   Interrupted:
