@@ -22,6 +22,7 @@ from module.storage.assets import MATERIAL_CHECK, MATERIAL_STABLE_CHECK
 from module.submodule.utils import get_available_func
 
 TASK = 'EquipmentBoxDisassemble'
+SAMPLES = Path(__file__).parent / 'game_samples'
 
 
 def read(path):
@@ -131,7 +132,7 @@ class TestEquipmentBoxes(unittest.TestCase):
             if self.full or self.reward:
                 self.show_page(self.index)
             else:
-                self.show(box.EQUIP_CONFIRM)
+                self.tool.device.image = load_image(SAMPLES / 't2-selected.png')
         elif button == box.EQUIP_CONFIRM:
             self.show(box.EQUIP_CONFIRM_2)
         elif button == box.EQUIP_CONFIRM_2:
@@ -160,6 +161,42 @@ class TestEquipmentBoxes(unittest.TestCase):
             self.configure(2, 'fixed', amount, keep)
             self.tool.run()
         self.tool.ui_goto_storage.assert_not_called()
+
+    def replay_result(self, frames):
+        # Real CN dialog regions, including repeated screenshots before a click takes effect.
+        def replay(skip_first):
+            self.show(box.BOX_AMOUNT_CONFIRM)
+            yield self.image
+            for name in frames:
+                self.tool.device.image = load_image(SAMPLES / (name + '.png'))
+                yield self.tool.device.image
+            self.show(MATERIAL_CHECK)
+            yield self.image
+
+        self.tool.loop = replay
+        self.tool._set_box_amount = Mock(return_value=True)
+        self.tool.device.click.side_effect = None
+        self.assertTrue(self.tool._open_batch(104, 1))
+        return [c[0][0].name for c in self.tool.device.click.call_args_list]
+
+    def test_select_all_then_elite_warning(self):
+        clicks = self.replay_result(['t3-inspection', 't3-inspection', 't3-selected', 't3-selected',
+                                     't3-confirm', 't3-confirm', 't3-salvage'])
+        self.assertEqual(clicks, ['BOX_USE', 'BOX_AMOUNT_CONFIRM', 'BOX_SELECT_ALL',
+                                  'EQUIP_CONFIRM', 'SR_SSR_CONFIRM', 'EQUIP_CONFIRM_2'])
+
+    def test_already_selected_elite_is_not_toggled(self):
+        clicks = self.replay_result(['t3-selected', 't3-confirm', 't3-salvage'])
+        self.assertEqual(clicks, ['BOX_USE', 'BOX_AMOUNT_CONFIRM', 'EQUIP_CONFIRM',
+                                  'SR_SSR_CONFIRM', 'EQUIP_CONFIRM_2'])
+
+    def test_normal_selection_skips_elite_warning(self):
+        clicks = self.replay_result(['t2-selected', 't3-salvage'])
+        self.assertEqual(clicks, ['BOX_USE', 'BOX_AMOUNT_CONFIRM', 'EQUIP_CONFIRM', 'EQUIP_CONFIRM_2'])
+
+    def test_elite_warning_needs_current_batch_selection(self):
+        clicks = self.replay_result(['t3-confirm', 't2-selected', 't3-salvage'])
+        self.assertNotIn('SR_SSR_CONFIRM', clicks)
 
     def test_fixed_total_across_depleted_stacks(self):
         self.configure(1, 'fixed', 8, 0)

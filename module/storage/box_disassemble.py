@@ -3,7 +3,7 @@ from module.base.utils import area_offset, rgb2gray
 from module.combat.assets import GET_ITEMS_1, GET_ITEMS_2
 from module.logger import logger
 from module.ocr.ocr import Digit
-from module.retire.assets import EQUIP_CONFIRM, EQUIP_CONFIRM_2
+from module.retire.assets import EQUIP_CONFIRM, EQUIP_CONFIRM_2, SR_SSR_CONFIRM
 from module.shop.assets import AMOUNT_MAX
 from module.statistics.item import AmountOcr
 from module.storage.assets import BOX_AMOUNT_CONFIRM, BOX_AMOUNT_OCR, BOX_USE, EQUIPMENT_FULL, MATERIAL_ENTER
@@ -14,6 +14,8 @@ BOX_REMAIN = Digit((418, 228, 481, 253), letter=(255, 226, 59), name='BoxRemain'
 BOX_AMOUNT = Digit(BOX_AMOUNT_OCR, letter=(239, 239, 239))
 BOX_CANCEL = Button(area=(), color=(), button=(405, 616, 474, 645), name='BOX_CANCEL')
 BOX_CLOSE = Button(area=(), color=(), button=(878, 185, 911, 212), name='BOX_CLOSE')
+BOX_SELECT_ALL = Button(area=(171, 595, 184, 608), color=(64, 72, 90), button=(171, 595, 184, 608),
+                        name='BOX_SELECT_ALL')
 BOX_LIMIT = 100
 
 
@@ -57,9 +59,10 @@ class EquipmentBoxDisassemble(StorageHandler):
 
     def _open_batch(self, stock, amount):
         """From box detail back to Materials. Never enter the equipment inventory."""
-        self.interval_clear([GET_ITEMS_1, GET_ITEMS_2, EQUIP_CONFIRM, EQUIP_CONFIRM_2])
+        self.interval_clear([GET_ITEMS_1, GET_ITEMS_2, BOX_SELECT_ALL, EQUIP_CONFIRM, SR_SSR_CONFIRM, EQUIP_CONFIRM_2])
         self.device.click(BOX_USE)
         submitted = False
+        selection_sent = False
         confirmed = False
         for _ in self.loop(skip_first=False):
             if self.appear(EQUIPMENT_FULL, offset=(20, 20)):
@@ -82,7 +85,18 @@ class EquipmentBoxDisassemble(StorageHandler):
                     self.appear(GET_ITEMS_2, offset=(5, 5), interval=5):
                 self.device.click(MATERIAL_ENTER)
                 continue
-            if self.appear_then_click(EQUIP_CONFIRM, offset=(20, 20), interval=5):
+            if self.match_template_color(EQUIP_CONFIRM, offset=(20, 20), interval=5):
+                # Elite gear can be unselected. Only tap the empty diamond, then verify its white center.
+                if not self.image_color_count(BOX_SELECT_ALL, color=(255, 255, 255), count=30):
+                    self.appear_then_click(BOX_SELECT_ALL, interval=5)
+                    self.interval_clear(EQUIP_CONFIRM)
+                    continue
+                self.device.click(EQUIP_CONFIRM)
+                selection_sent = True
+                continue
+            if selection_sent and not confirmed and self.match_template_color(
+                    SR_SSR_CONFIRM, offset=(20, 50), interval=5):
+                self.device.click(SR_SSR_CONFIRM)
                 continue
             if self.appear_then_click(EQUIP_CONFIRM_2, offset=(20, 20), interval=5):
                 self.interval_clear([GET_ITEMS_1, GET_ITEMS_2])
