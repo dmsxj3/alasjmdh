@@ -60,10 +60,21 @@ class TestCommissionPage(unittest.TestCase):
             self.assertEqual(analyze.call_args[0][0], [self.log])
             self.assertIn("Gui.CommissionEfficiency.NoScans", str(web.get_task_commands()))
             refresh = list(web.callbacks.values())[-1][0]
+            next_day = self.root / "2027-01-02_test_1.txt"
+            next_day.touch()
+            refresh(1)
+            self.assertEqual(analyze.call_args[0][0], [next_day])
+            messages = web.get_task_commands()
+            selectors = [cmd["spec"] for cmd in messages if cmd["command"] == "pin_update"]
+            self.assertEqual([s["name"] for s in selectors], ["commission_from", "commission_to"])
+            self.assertTrue(all(s["attributes"]["value"] == "2027-01-02" for s in selectors))
+            refresh(3)
+            self.assertEqual(analyze.call_args[0][0], [self.log, next_day])
+            web.get_task_commands()
             gui.scope_clear()
             gui.alas_name = "test_2"
             refresh(1)
-            self.assertEqual(analyze.call_count, 1)
+            self.assertEqual(analyze.call_count, 3)
             self.assertFalse(gui.alas.mock_calls)
         self.assertEqual(self.log.read_bytes(), b"")
 

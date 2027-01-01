@@ -4,7 +4,7 @@ from html import escape
 from pathlib import Path
 
 from pywebio.output import clear, put_buttons, put_html, put_scope, put_text, toast, use_scope
-from pywebio.pin import pin
+from pywebio.pin import pin, pin_update
 
 from dev_tools.commission_efficiency import ENTRY_OIL, analyze_dashboard
 from module.webui.lang import t
@@ -138,24 +138,37 @@ def show_commission_efficiency(gui):
         put_text(_label("NoLogs", name))
         return
     dates = sorted(logs)
-    latest = dates[-1]
 
     def analyze(action):
+        nonlocal dates
         if gui.scope_expired("commission_page", output):
             return
+        # A new daily log may appear while the page is open. Only list on demand.
+        current = _logs(name)
+        if not current:
+            clear(output)
+            put_text(_label("NoLogs", name), scope=output)
+            return
+        available = sorted(current)
+        latest = available[-1]
         if action == "Analyze":
             start, end = pin["commission_from"], pin["commission_to"]
-            if start not in logs or end not in logs or start > end:
+            if start not in current or end not in current or start > end:
                 toast(_label("BadRange"), color="warn")
                 return
-            days = [d for d in dates if start <= d <= end]
+            days = [d for d in available if start <= d <= end]
+        elif action == "Latest":
+            days = [latest]
+        elif action == "Week":
+            first = (date.fromisoformat(latest) - timedelta(days=6)).isoformat()
+            days = [d for d in available if d >= first]
         else:
-            days = dates
-            if action == "Latest":
-                days = [latest]
-            elif action == "Week":
-                first = (date.fromisoformat(latest) - timedelta(days=6)).isoformat()
-                days = [d for d in dates if d >= first]
+            days = available
+        if dates != available:
+            dates = available
+            pin_update("commission_from", options=dates[::-1], value=days[0])
+            pin_update("commission_to", options=dates[::-1], value=days[-1])
+        elif action != "Analyze":
             pin["commission_from"], pin["commission_to"] = days[0], days[-1]
 
         # Navigation clears the GUI scope. A second request supersedes the first.
@@ -169,7 +182,7 @@ def show_commission_efficiency(gui):
             put_text(_label("Progress", index, total), scope=output)
 
         try:
-            report = analyze_dashboard([logs[d] for d in days], progress=progress)
+            report = analyze_dashboard([current[d] for d in days], progress=progress)
             html = _report(name, days, *report)
         except InterruptedError:
             return
@@ -185,8 +198,8 @@ def show_commission_efficiency(gui):
         buttons = [dict(label=_label(key), value=key, color="on" if key == "Analyze" else "off")
                    for key in ("Analyze", "Latest", "Week", "All")]
         put_scope("commission_filters", [
-            put_select("commission_from", options=dates[::-1], value=latest, label=_label("From")),
-            put_select("commission_to", options=dates[::-1], value=latest, label=_label("To")),
+            put_select("commission_from", options=dates[::-1], value=dates[-1], label=_label("From")),
+            put_select("commission_to", options=dates[::-1], value=dates[-1], label=_label("To")),
             put_buttons(buttons, onclick=analyze, group=True),
         ])
         with use_scope() as output:

@@ -11,16 +11,16 @@ import collections
 import json
 import re
 import sys
-from dataclasses import asdict, dataclass, field, replace
-from functools import lru_cache
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from deploy.atomic import atomic_write
 from dev_tools.commission_log_analyzer import (
-    ANOMALY_PATTERNS, BATTLE_RE, CandidateTracker, _check_output_paths,
+    ANOMALY_PATTERNS, BATTLE_RE, CandidateTracker, CommissionEntry, ScanSnapshot, _check_output_paths,
     expand_input_paths, parse_log_file, write_jsonl,
 )
 
@@ -109,6 +109,10 @@ class SortieRecord:
     @property
     def duration_seconds(self):
         return elapsed(self.start_time, self.end_time)
+
+    @property
+    def last_oil(self):
+        return next((r["value"] for r in reversed(self.readings) if r["value"]), None)
 
     @property
     def missing_final_oil(self):
@@ -335,10 +339,61 @@ def _read_log(path, compact):
     return parsed.snapshots, data
 
 
-@lru_cache(maxsize=64)
-def _cached_log(path, size, modified_ns):
-    """Cache only file-local evidence. Dedupe and map averages depend on the requested range."""
-    return _read_log(path, compact=True)
+# Only the dashboard uses the cache. CLI evidence still includes every battle and reading.
+# Bump the format when changing the extracted facts, not for display changes.
+_CACHE_VERSION = 1
+_Run = collections.namedtuple("_Run", (
+    "start_line start_time end_time map_name complete duration_seconds anomaly_flags "
+    "oil_reasons oil_valid oil_used full_oil_used missing_final_oil continued "
+    "enter_line entry_before oil_before last_oil"
+))
+
+
+def _signature(path):
+    info = path.stat()
+    return [_CACHE_VERSION, info.st_size, info.st_mtime_ns]
+
+
+def _pack_log(snapshots, data):
+    # No raw log text, per-battle arrays, or candidates computed from other files.
+    boards = [
+        [s.scan_index, s.scan_time, s.source_line, s.scan_complete,
+         [vars(e) for e in s.urgent_all if e.category_str == "urgent" and e.status == "pending"]]
+        for s in snapshots
+    ]
+    runs = [[getattr(s, k) for k in _Run._fields] for s in data.sorties]
+    return [boards, runs, data.ends, data.orphan_ends, data.anomalies, list(data.invalid_cards.items())]
+
+
+def _unpack_log(path, facts):
+    boards, runs, ends, orphans, anomalies, invalid = facts
+    snapshots = [
+        ScanSnapshot(str(path), index, timestamp, line, scan_complete=complete,
+                     urgent_all=[CommissionEntry(**item) for item in entries])
+        for index, timestamp, line, complete, entries in boards
+    ]
+    return snapshots, CampaignLog([_Run(*r) for r in runs], ends, orphans, anomalies, dict(invalid))
+
+
+def _cached_log(path):
+    """One replaceable sidecar per source. Rebuild only changed or unreadable entries."""
+    key = _signature(path)
+    cache = path.parent / ".cache" / "commission" / (path.name + ".json")
+    try:
+        saved, facts = json.loads(cache.read_bytes())
+        if saved == key:
+            return _unpack_log(path, facts)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+
+    snapshots, data = _read_log(path, compact=True)
+    try:
+        payload = json.dumps([key, _pack_log(snapshots, data)], ensure_ascii=False, separators=(",", ":"))
+        atomic_write(str(cache), payload.encode("utf-8"))
+    except OSError:
+        # A read-only log directory must still work.
+        pass
+    return snapshots, data
 
 
 def parse_sorties(path):
@@ -366,8 +421,7 @@ def _inferred_costs(trips):
         after = following.entry_before
         if after is None:
             after = following.oil_before + ENTRY_OIL
-        last = next(r["value"] for r in reversed(trip.readings) if r["value"])
-        if after <= last and after < trip.oil_before:
+        if after <= trip.last_oil and after < trip.oil_before:
             costs[trip.start_line] = trip.oil_before - after + ENTRY_OIL
     return costs
 
@@ -458,15 +512,12 @@ def _interval(a, b, data, aborted):
 
 def _records(path, tracker, compact=False):
     if compact:
-        info = path.stat()
-        snapshots, data = _cached_log(path.resolve(), info.st_size, info.st_mtime_ns)
+        snapshots, data = _cached_log(path)
     else:
         snapshots, data = _read_log(path, compact=False)
     previous = None
     aborted = []
-    for snapshot in snapshots:
-        # annotate replaces the candidate list. Never mutate a cached board.
-        scan = replace(snapshot) if compact else snapshot
+    for scan in snapshots:
         tracker.annotate(scan)
         row = (dict(record_type="commission_scan", scan_complete=scan.scan_complete,
                     new_urgent_candidates=scan.new_urgent_candidates) if compact else scan.to_dict())
@@ -484,7 +535,7 @@ def _records(path, tracker, compact=False):
         previous, aborted = scan, []
     for s in data.sorties:
         if compact:
-            yield dict(record_type="sortie", source_file=s.source_file, start_line=s.start_line,
+            yield dict(record_type="sortie", source_file=str(path), start_line=s.start_line,
                        map_name=s.map_name, complete=s.complete, duration_seconds=s.duration_seconds,
                        anomaly_flags=s.anomaly_flags, oil_reasons=s.oil_reasons, oil_valid=s.oil_valid,
                        oil_used=s.oil_used)
@@ -600,8 +651,18 @@ def _reference_totals(rows, field="reference_oil"):
                 estimated=estimated, oil=oil, new=new, efficiency=10000 * new / oil if oil else None)
 
 
+_last_report = (None, None)
+
+
 def analyze_dashboard(paths, progress=None):
-    """One profile and date range. Leave the original measured results untouched."""
+    """Read-only report for one profile. Retain only the most recent result in memory."""
+    global _last_report
+    paths = sorted(Path(p).resolve() for p in paths)
+    signature = [(p, _signature(p)) for p in paths]
+    previous, report = _last_report
+    if signature == previous:
+        return report
+
     records, measured = analyze_files(paths, compact=True, progress=progress)
     samples = collections.defaultdict(list)
     intervals = []
@@ -632,7 +693,9 @@ def analyze_dashboard(paths, progress=None):
         reference["by_map"][name]["with_inference"] = _reference_totals(rows, "inferred_oil")
     reference["averages"] = averages
     reference["sample_counts"] = {name: len(values) for name, values in samples.items()}
-    return measured, reference, intervals
+    report = measured, reference, intervals
+    _last_report = signature, report
+    return report
 
 
 def main(argv=None):

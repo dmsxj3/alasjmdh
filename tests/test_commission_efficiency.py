@@ -10,11 +10,13 @@ from contextlib import redirect_stderr
 from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from dev_tools.commission_efficiency import _cached_log, analyze_dashboard, analyze_files, main, parse_sorties
+from dev_tools import commission_efficiency as efficiency
+from dev_tools.commission_efficiency import analyze_dashboard, analyze_files, main, parse_sorties
 
 
 RUN = 'Campaign run: event="campaign_main", name=campaign_2_4'
@@ -436,22 +438,76 @@ class TestEfficiency(unittest.TestCase):
         self.assertEqual((ref["inferred"], ref["estimated"]), (0, 1))
         self.assertEqual(rows[0]["reference_oil"], 17)
 
-    def test_file_cache_reuses_history_but_not_results_or_old_tail(self):
+    def test_cache_reuses_only_unchanged_logs_and_refreshes_after_append(self):
         second = self.folder / "2026-12-31_71测试.txt"
         self.write(scan(card()) + sortie() + scan())
         self.write(scan() + sortie(100, 92) + scan(card("B")), second)
-        _cached_log.cache_clear()
-        self.addCleanup(_cached_log.cache_clear)
-        before = analyze_dashboard([self.path, second])
-        self.assertEqual(_cached_log.cache_info().misses, 2)
-        self.assertEqual(analyze_dashboard([second])[0], analyze_files([second])[1])
-        self.assertEqual(analyze_dashboard([self.path, second]), before)
-        self.assertEqual(_cached_log.cache_info().hits, 3)
-        with second.open("a", encoding="utf8") as stream:
-            stream.write("2026-12-31 12:00:01.000 | INFO | COMMISSION SCAN\n")
-        after = analyze_dashboard([self.path, second])
-        self.assertEqual(_cached_log.cache_info().misses, 3)
-        self.assertEqual(after[0]["scan_count"], before[0]["scan_count"] + 1)
+        paths = [self.path, second]
+        with patch.object(efficiency, "_read_log", wraps=efficiency._read_log) as read:
+            before = analyze_dashboard(paths)
+            self.assertEqual(read.call_count, 2)
+            with patch.object(efficiency, "analyze_files", side_effect=AssertionError("unexpected reanalysis")):
+                self.assertEqual(analyze_dashboard(reversed(paths)), before)
+            self.assertEqual(analyze_dashboard([second])[0]["file_count"], 1)
+            self.assertEqual(analyze_dashboard(paths), before)
+            self.assertEqual(read.call_count, 2)
+            with second.open("a", encoding="utf8") as stream:
+                stream.write("2026-12-31 12:00:01.000 | INFO | COMMISSION SCAN\n")
+            after = analyze_dashboard(paths)
+            self.assertEqual(read.call_count, 3)
+            self.assertEqual(read.call_args[0][0], second.resolve())
+            self.assertEqual(after[0]["scan_count"], before[0]["scan_count"] + 1)
+        self.assertEqual(after[0], analyze_files(paths)[1])
+
+    def test_cache_across_many_files_and_new_day(self):
+        paths = []
+        for index in range(131):
+            date = datetime(2026, 1, 1) + timedelta(days=index)
+            log = self.folder / (date.strftime("%Y-%m-%d") + "_test.txt")
+            self.write(scan() + sortie() + scan(), log, start=date)
+            paths.append(log)
+        old = analyze_dashboard(paths[:-1])
+        with patch.object(efficiency, "_read_log", wraps=efficiency._read_log) as read:
+            new = analyze_dashboard(paths)
+            self.assertEqual(read.call_count, 1)
+            self.assertEqual(new[0]["oil_used_total"], len(paths) * 17)
+            self.assertEqual(analyze_dashboard(paths[:-1]), old)
+            self.assertEqual(read.call_count, 1)
+
+    def test_cache_follows_rewrites_and_isolates_profiles(self):
+        other = self.folder / "2026-12-30_other.txt"
+        self.write(scan() + sortie(99, 89) + scan())
+        self.write(scan() + sortie(99, 88) + scan(), other)
+        self.assertEqual(analyze_dashboard([self.path])[0]["oil_used_total"], 20)
+        self.assertEqual(analyze_dashboard([other])[0]["oil_used_total"], 21)
+        info = self.path.stat()
+        self.write(scan() + sortie(99, 79) + scan())
+        self.assertEqual(self.path.stat().st_size, info.st_size)
+        os.utime(self.path, ns=(info.st_atime_ns, info.st_mtime_ns + 2000000000))
+        self.assertEqual(analyze_dashboard([self.path])[0]["oil_used_total"], 30)
+
+    def test_unreadable_cache_and_unwritable_cache_use_original_log(self):
+        self.write(scan() + sortie() + scan(card()) + ["PRIVATE TEST LINE"])
+        original = self.path.read_bytes()
+        paths = [self.path]
+        expected = analyze_dashboard(paths)
+        cache, = (self.folder / ".cache" / "commission").glob("*.json")
+        self.assertNotIn(b"PRIVATE TEST LINE", cache.read_bytes())
+        cache.write_bytes(b"unfinished")
+        with patch.object(efficiency, "_last_report", (None, None)), \
+                patch.object(efficiency, "atomic_write", side_effect=PermissionError):
+            self.assertEqual(analyze_dashboard(paths), expected)
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_disk_cache_rebuilds_candidate_history_per_range(self):
+        other = self.folder / "2026-12-31_71测试.txt"
+        self.write(scan(card(expire="2:00:00")), start=datetime(2026, 12, 30, 23, 50))
+        self.write(scan() + sortie() + scan(card(expire="1:49:48")), other,
+                   start=datetime(2026, 12, 31, 0, 0))
+        whole = analyze_dashboard([self.path, other])
+        self.assertEqual(whole[0]["confirmed_new_total"], 0)
+        self.assertEqual(analyze_dashboard([other])[0]["confirmed_new_total"], 1)
+        self.assertEqual(analyze_dashboard([self.path, other]), whole)
 
 
 if __name__ == "__main__":

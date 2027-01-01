@@ -572,6 +572,8 @@ class _Observation:
     scan_index: int
     scan_time: str | None
     entry: CommissionEntry
+    group_order: int = 0
+    observation_order: int = 0
 
 
 @lru_cache(maxsize=2048)
@@ -657,74 +659,85 @@ class CandidateTracker:
     def __init__(self) -> None:
         self.previous_entries: list[CommissionEntry] | None = None
         self.previous_snapshot: ScanSnapshot | None = None
-        self.history: dict[tuple[str, ...], list[_Observation]] = {}
+        self.latest: dict[tuple[str, ...], _Observation] = {}
+        self.deadlines = {}
+        self.observation_count = 0
         self.unknown_expiry: dict[tuple[str, ...], _Observation] = {}
 
     def reset_baseline(self) -> None:
         """Start a new controlled observation batch."""
-
         self.previous_entries = None
         self.previous_snapshot = None
-        self.history.clear()
+        self.latest.clear()
+        self.deadlines.clear()
+        self.observation_count = 0
         self.unknown_expiry.clear()
 
-    def _find_prior(
-        self,
-        entry: CommissionEntry,
-        current_time: str | None,
-    ) -> _Observation | None:
-        exact = self.history.get(entry.stable_row_key, [])
-        candidates: list[tuple[float, _Observation]] = []
-        for observations in self.history.values():
-            if observations[0].entry.normalized_name != entry.normalized_name:
-                continue
-            for observation in observations:
-                score = _row_match_score(
-                    entry, observation.entry, current_time, observation.scan_time
-                )
-                if score is not None:
-                    candidates.append((score, observation))
+    @staticmethod
+    def _slot(entry, scan_time):
+        deadline = entry.expire_at(scan_time)
+        if deadline is not None:
+            return (deadline - datetime.min) // timedelta(minutes=2)
+
+    def _remember(self, obs):
+        entry = obs.entry
+        key = entry.stable_row_key
+        previous = self.latest.get(key)
+        # Equal score and scan time used to select the first group, then
+        # its earliest observation. Deadline buckets have a different order.
+        obs.group_order = previous.group_order if previous else len(self.latest)
+        obs.observation_order = self.observation_count
+        self.observation_count += 1
+        if previous is None or ((_parse_log_time(obs.scan_time) or datetime.min)
+                                > (_parse_log_time(previous.scan_time) or datetime.min)):
+            self.latest[key] = obs
+        slot = self._slot(entry, obs.scan_time)
+        if slot is not None:
+            names = self.deadlines.setdefault((entry.genre, entry.status, slot), {})
+            names.setdefault(entry.normalized_name, []).append(obs)
+
+    def _nearby(self, entry, scan_time, same_name):
+        # Both existing tolerances (120s and 10s) fit in the current two-minute
+        # slot and its neighbours. The exact checks below still decide matches.
+        slot = self._slot(entry, scan_time)
+        if slot is None:
+            return
+        name = entry.normalized_name
+        for index in (slot - 1, slot, slot + 1):
+            names = self.deadlines.get((entry.genre, entry.status, index), {})
+            if same_name:
+                yield from names.get(name, ())
+            else:
+                for other, observations in names.items():
+                    if other != name:
+                        yield from observations
+
+    def _find_prior(self, entry, current_time):
+        candidates = []
+        for obs in self._nearby(entry, current_time, same_name=True):
+            score = _row_match_score(entry, obs.entry, current_time, obs.scan_time)
+            if score is not None:
+                candidates.append((score, obs))
         if candidates:
             return self._nearest(candidates)
-        if exact:
-            # Preserve reset detection for the same stable row when no
-            # expire-compatible observation exists.
-            return max(
-                exact,
-                key=lambda observation: _parse_log_time(observation.scan_time)
-                or datetime.min,
-            )
-        return None
+        # A much older namesake can still establish an expiry reset.
+        return self.latest.get(entry.stable_row_key)
 
-    def _find_uncertain_same_expire(
-        self,
-        entry: CommissionEntry,
-        current_time: str | None,
-    ) -> _Observation | None:
+    def _find_uncertain_same_expire(self, entry, current_time):
         """Find a possible same-row OCR collision without treating names as equal."""
-
-        candidates: list[tuple[float, _Observation]] = []
+        candidates = []
         current_duration = entry.duration_seconds
         if current_duration is None:
             return None
-        for observations in self.history.values():
-            # All entries under a stable_row_key share their name, type,
-            # status and duration. Only the deadline varies within the group.
-            previous = observations[0].entry
-            if previous.genre != entry.genre or previous.status != entry.status:
-                continue
-            if (entry.normalized_name == previous.normalized_name
-                    or _has_conflicting_tag(entry, previous)):
-                continue
-            duration = previous.duration_seconds
+        for obs in self._nearby(entry, current_time, same_name=False):
+            duration = obs.entry.duration_seconds
             if duration is None or abs(current_duration - duration) > 120:
                 continue
-            for observation in observations:
-                delta = _expire_at_delta_seconds(
-                    entry, observation.entry, current_time, observation.scan_time
-                )
-                if delta is not None and delta <= 10:
-                    candidates.append((delta, observation))
+            if _has_conflicting_tag(entry, obs.entry):
+                continue
+            delta = _expire_at_delta_seconds(entry, obs.entry, current_time, obs.scan_time)
+            if delta is not None and delta <= 10:
+                candidates.append((delta, obs))
         return self._nearest(candidates) if candidates else None
 
     @staticmethod
@@ -733,7 +746,7 @@ class CandidateTracker:
         nearest = min(delta for delta, _ in candidates)
         return max(
             (obs for delta, obs in candidates if delta == nearest),
-            key=lambda obs: obs.scan_time or "",
+            key=lambda obs: (obs.scan_time or "", -obs.group_order, -obs.observation_order),
         )
 
     def annotate(self, snapshot: ScanSnapshot) -> None:
@@ -842,14 +855,9 @@ class CandidateTracker:
             for e in pending if not e.has_usable_expire
         }
         for entry in current_entries:
-            self.history.setdefault(entry.stable_row_key, []).append(
-                _Observation(
-                    source_file=snapshot.source_file,
-                    scan_index=snapshot.scan_index,
-                    scan_time=snapshot.scan_time,
-                    entry=entry,
-                )
-            )
+            self._remember(_Observation(
+                snapshot.source_file, snapshot.scan_index, snapshot.scan_time, entry
+            ))
 
 
 def add_new_candidate_annotations(parsed_logs: list[ParsedLog]) -> None:

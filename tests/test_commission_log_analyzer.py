@@ -360,6 +360,42 @@ def test_expired_namesake_does_not_hide_current_conflict() -> None:
         _check_conflict(last, 2, 0.127)
 
 
+def test_deadline_index_boundaries_and_reset() -> None:
+    # Neighbouring two-minute buckets across midnight. Actual thresholds are
+    # still 120 seconds for a match and 10 seconds for a possible OCR conflict.
+    for seconds, expected in [(120, "reappeared_same_expire"), (121, "reappeared_with_expire_reset")]:
+        tracker = CandidateTracker()
+        tracker.annotate(_snapshot_with_entry(1, "2026-12-31 23:50:00.000", _entry("Test", 1, "0:09:59")))
+        tracker.annotate(_snapshot_with_entry(2, "2026-12-31 23:51:00.000", _entry("Other", 1, "1:00:00")))
+        last = _snapshot_with_entry(3, "2026-12-31 23:52:00.000",
+                                    _entry("Test", 1, "0:09:59" if seconds == 120 else "0:10:00"))
+        tracker.annotate(last)
+        assert last.new_urgent_candidates[0]["reason"] == expected
+        tracker.reset_baseline()
+        tracker.annotate(_snapshot_with_entry(4, "2026-12-31 23:51:00.000", _entry("Other", 1, "1:00:00")))
+        tracker.annotate(last)
+        assert last.new_urgent_candidates[0]["reason"] == "first_seen_after_baseline"
+    for expire, expected in [("0:09:09", False), ("0:09:10", True)]:
+        tracker = CandidateTracker()
+        tracker.annotate(_snapshot_with_entry(1, "2026-12-31 23:50:00.000", _entry("A", 1, "0:09:59")))
+        last = _snapshot_with_entry(2, "2026-12-31 23:51:00.000", _entry("B", 1, expire))
+        tracker.annotate(last)
+        assert last.new_urgent_candidates[0]["counts_as_new"] == expected
+
+
+def test_deadline_index_preserves_ties_across_buckets() -> None:
+    tracker = CandidateTracker()
+    first = _snapshot_with_entry(1, "2026-12-31 11:00:00.000", _entry("same", 1, "1:01:00"))
+    first.urgent_all.append(_entry("same", 2, "0:59:00"))
+    tracker.annotate(first)
+    tracker.annotate(replace(first, scan_index=2, urgent_all=[]))
+    last = _snapshot_with_entry(3, "2026-12-31 11:01:00.000", _entry("same", 1, "0:59:00"))
+    tracker.annotate(last)
+    candidate, = last.new_urgent_candidates
+    assert candidate["expire_at_delta_seconds"] == 60
+    assert candidate["eq_compatible_with_previous"] is True
+
+
 def test_a8_recovery_and_reset() -> None:
     tracker = CandidateTracker()
     for i, expire in enumerate(("0:04:00", "0:03:00", None, "0:01:00", "2:00:00"), 1):
@@ -518,6 +554,8 @@ if __name__ == "__main__":
     test_expire_at_matching_handles_punctuation_repeat_and_tag_changes()
     test_different_names_with_or_without_identical_suffix()
     test_expired_namesake_does_not_hide_current_conflict()
+    test_deadline_index_boundaries_and_reset()
+    test_deadline_index_preserves_ties_across_buckets()
     test_a8_recovery_and_reset()
     test_missing_or_zero_expiry_then_recovery()
     for case in (
