@@ -37,9 +37,15 @@ def _number(value):
 
 
 def _table(keys, rows):
+    def cell(value):
+        if isinstance(value, tuple):
+            rate, runs = value
+            note = _label("RunCount", _number(runs))
+            return f'<td class="ce-rate">{escape(_number(rate))}<small>{escape(note)}</small></td>'
+        return f"<td>{escape(str(value))}</td>"
+
     headings = "".join(f"<th>{escape(_label(key))}</th>" for key in keys)
-    body = "".join("<tr>" + "".join(f"<td>{escape(str(cell))}</td>" for cell in row) + "</tr>"
-                   for row in rows)
+    body = "".join("<tr>" + "".join(cell(value) for value in row) + "</tr>" for row in rows)
     return (f'<div class="ce-scroll"><table><thead><tr>{headings}</tr></thead>'
             f'<tbody>{body}</tbody></table></div>')
 
@@ -76,10 +82,13 @@ def _comparison(measured, reference):
     for name in stages:
         actual = measured["by_map"].get(name, {})
         ref = reference["by_map"].get(name, {})
+        inferred = ref.get("with_inference", {})
         seconds = measured["duration_seconds"].get(name, {}).get("median")
         duration = "—" if seconds is None else "{:d}:{:02d}".format(*divmod(round(seconds), 60))
-        rows.append([name, _number(actual.get("valid_interval_efficiency")),
-                     _number(ref.get("with_inference", {}).get("efficiency")), _number(ref.get("efficiency")),
+        rows.append([name,
+                     (actual.get("valid_interval_efficiency"), actual.get("measured_sortie_count", 0)),
+                     (inferred.get("efficiency"), inferred.get("runs", 0)),
+                     (ref.get("efficiency"), ref.get("runs", 0)),
                      _number(reference["averages"].get(name)), reference["sample_counts"].get(name, 0),
                      ref.get("inferred", 0), ref.get("estimated", 0), duration])
     return (f'<h3>{_label("Maps")}</h3>' +

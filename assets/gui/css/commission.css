@@ -123,6 +123,19 @@
     text-align: left;
 }
 
+#pywebio-scope-commission_efficiency .ce-rate {
+    line-height: 1.25;
+    font-weight: 500;
+}
+
+#pywebio-scope-commission_efficiency .ce-rate small {
+    display: block;
+    margin-top: .18rem;
+    font-size: .78rem;
+    font-weight: 400;
+    opacity: .72;
+}
+
 #pywebio-scope-commission_efficiency th,
 #pywebio-scope-commission_efficiency tbody tr:hover {
     background: var(--tint);

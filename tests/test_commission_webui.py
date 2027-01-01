@@ -110,6 +110,22 @@ class TestCommissionPage(unittest.TestCase):
                 self.assertIn("&lt;test&gt;", html)
                 self.assertNotIn("<test>", html)
 
+    def test_comparison_uses_each_rate_sample_instead_of_mean_samples(self):
+        measured = {"by_map": {"12-1": {"valid_interval_efficiency": 0.0, "measured_sortie_count": 1}},
+                    "duration_seconds": {}}
+        reference = {"by_map": {"12-1": {"efficiency": 90.48, "runs": 145,
+                                         "with_inference": {"efficiency": 91.87, "runs": 70}},
+                                "7-4": {}},
+                     "averages": {"12-1": 31.31}, "sample_counts": {"12-1": 149}}
+        for language in ("zh-CN", "zh-TW", "en-US", "ja-JP"):
+            labels = json.loads(Path(f"module/config/i18n/{language}.json").read_bytes())["Gui"]["CommissionEfficiency"]
+            with patch.object(commission, "t", lambda key, *a: labels[key.split(".")[-1]].format(*a)):
+                html = commission._comparison(measured, reference)
+            for rate, runs in (("0.00", 1), ("91.87", 70), ("90.48", 145)):
+                self.assertIn(f'{rate}<small>{labels["RunCount"].format(runs)}</small>', html)
+            self.assertEqual(html.count(f'—<small>{labels["RunCount"].format(0)}</small>'), 3)
+            self.assertIn("<td>149</td>", html)
+
     def test_report_distinguishes_direct_inferred_and_mean_costs(self):
         from datetime import datetime, timedelta
         board = ["COMMISSION SCAN", "SHOWING COMMISSION", "Daily commission", "[Running] 0/4"]
@@ -132,6 +148,8 @@ class TestCommissionPage(unittest.TestCase):
                 html = commission._report("test_1", ["2027-01-01"], *data)
                 full = commission._report("test_1", ["2027-01-01"], *unfiltered)
             self.assertIn(labels["OpsiExcluded"].format(1), html)
+            self.assertIn(f'<small>{labels["RunCount"].format(3)}</small></td>', html)
+            self.assertIn(f'<small>{labels["RunCount"].format(4)}</small></td>', full)
             self.assertIn("<td>" + labels["OpsiCombat"] + "</td>", html)
             self.assertNotIn("≈ —", html)
             self.assertNotIn(labels["OpsiExcluded"].format(1), full)
