@@ -82,6 +82,30 @@ class TestCommissionPage(unittest.TestCase):
                 self.assertIn("&lt;test&gt;", html)
                 self.assertNotIn("<test>", html)
 
+    def test_report_distinguishes_direct_inferred_and_mean_costs(self):
+        from datetime import datetime, timedelta
+        board = ["COMMISSION SCAN", "SHOWING COMMISSION", "Daily commission", "[Running] 0/4"]
+        start = ['Campaign run: event="campaign_main", name=campaign_12_1', '<<< ENTER MAP >>>', 'BATTLE_0']
+        end = "<<< CAMPAIGN END >>>"
+        lines = (board + start + ["[OCR_OIL 0.1s] 200", "[BattleUI] PAUSE", end]
+                 + start + ["[OCR_OIL 0.1s] 169", "[BattleUI] PAUSE", "Combat end.", "[OCR_OIL 0.1s] 162", end]
+                 + start + ["[OCR_OIL 0.1s] 152", "[BattleUI] PAUSE", end] + board)
+        with self.log.open("w", encoding="utf-8") as stream:
+            for i, body in enumerate(lines):
+                stamp = datetime(2027, 1, 1) + timedelta(seconds=i)
+                print(f"{stamp}.000 | INFO | {body}", file=stream)
+        data = commission.analyze_dashboard([self.log])
+        for language in ("zh-CN", "zh-TW", "en-US", "ja-JP"):
+            labels = json.loads(Path(f"module/config/i18n/{language}.json").read_bytes())["Gui"]["CommissionEfficiency"]
+            with patch.object(commission, "t", lambda key, *a: labels[key.split(".")[-1]].format(*a)):
+                html = commission._report("test_1", ["2027-01-01"], *data)
+            self.assertIn(labels["Entry"].format(10), html)
+            self.assertIn(labels["EstimateCount"].format(1, 1, 1), html)
+            self.assertIn(labels["WithInference"], html)
+            self.assertIn(labels["InferredCount"].format(1), html)
+            self.assertIn(labels["Filled"].format(1), html)
+            self.assertIn("≈ 65.00", html)
+
 
 if __name__ == "__main__":
     unittest.main()

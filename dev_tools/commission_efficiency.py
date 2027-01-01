@@ -2,7 +2,7 @@
 
 One continuous account per invocation. Candidate matching can continue across
 files, but map attribution needs two complete boards in the same raw log.
-No ALAS runtime imports, device connections or changes to the board parser.
+Rates include one 10-oil entry per sortie. Individual battle deltas are raw.
 """
 from __future__ import annotations
 
@@ -11,7 +11,8 @@ import collections
 import json
 import re
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
+from functools import lru_cache
 from datetime import datetime
 from pathlib import Path
 
@@ -20,11 +21,12 @@ if not __package__:
 
 from dev_tools.commission_log_analyzer import (
     ANOMALY_PATTERNS, BATTLE_RE, CandidateTracker, _check_output_paths,
-    expand_input_paths, parse_log_file, parse_timestamped_line, write_jsonl,
+    expand_input_paths, parse_log_file, write_jsonl,
 )
 
 RUN = re.compile(r'^Campaign run:\s*(?:event="?([^",\s]+)"?,\s*)?name="?([^",\s]+)"?\s*$')
 OIL = re.compile(r'^\[OCR_OIL\s+[^]]+\]\s*(\d+|\d{1,3}(?:,\d{3})+)$')
+ENTRY_OIL = 10
 END = "<<< CAMPAIGN END >>>"
 STARTS = ("[BattleUI]", "Auto Search combat execute", "Combat execute",
           "Auto search combat loading", "is_combat_executing", "Combat preparation.")
@@ -94,6 +96,7 @@ class SortieRecord:
     entry_oil_used: int = None
     full_oil_used: int = None
     settlement_header: bool = False
+    continued: bool = False
 
     @property
     def complete(self):
@@ -224,13 +227,14 @@ class CampaignLog:
     invalid_cards: dict = field(default_factory=dict)
 
 
-def _campaign_log(path):
-    """Read the raw markers, including unpaired runs and orphan endings."""
+def _read_log(path, compact):
+    """Parse boards and campaign markers in a single pass over the same lines."""
     data = CampaignLog()
     active = None
     showing = urgent = False
     board = None
     previous_time = None
+    follows_end = False
 
     def finish():
         nonlocal active
@@ -239,91 +243,106 @@ def _campaign_log(path):
             data.sorties.append(active)
             active = None
 
-    with path.open(encoding="utf-8", errors="replace") as stream:
-        for line, raw in enumerate(stream, 1):
-            parsed = parse_timestamped_line(raw)
-            if parsed:
-                stamp, body = parsed
-            else:
-                stamp, body = None, raw.strip()
+    def consume(line, raw, parsed):
+        nonlocal active, showing, urgent, board, previous_time, follows_end
+        if parsed:
+            stamp, body = parsed
+        else:
+            stamp, body = None, raw.strip()
 
-            if body.startswith("Campaign run:") and stamp:
-                finish()
-                m = RUN.fullmatch(body)
-                event, name = m.groups() if m else (None, None)
-                active = SortieRecord(str(path), line, stamp, normalize_map_name(name, event), event)
-                previous_time = stamp
-                continue
-            if stamp and body == "COMMISSION SCAN":
-                finish()
-                board, showing, urgent = line, False, False
-                continue
-            if board and stamp:
-                if body == "SHOWING COMMISSION":
-                    showing = True
-                if showing and body == "Urgent commission":
-                    urgent = True
-                if body.startswith("[Running]") or body == "COMMISSION RUN":
-                    showing = urgent = False
-                if urgent and body.startswith("[Commission]") and body.endswith("(Invalid)"):
-                    data.invalid_cards.setdefault(board, []).append(line)
-            # A traceback can span non-timestamped lines. Do not carry an
-            # unrelated failure forward into the next sortie.
-            if ("error" in body.lower() or "timeout" in body.lower()
-                    or "timed out" in body.lower() or "Game stuck" in body
-                    or "logged out" in body or body.startswith(RESTART)):
-                flags = [name for name, rx in ANOMALY_PATTERNS.items() if rx.search(body)]
-                if body.startswith(RESTART):
-                    flags.append("restart")
-                if body.startswith("Get oil timeout"):
-                    flags.append("oil_timeout")
-                if flags:
-                    data.anomalies.append(dict(line=line, time=stamp, flags=flags))
-                    if active:
-                        active.anomaly_flags.extend(flags)
-            if not stamp:
-                continue
-            if active:
-                if stamp < previous_time:
-                    active.oil_reasons.append("time_reversed")
-                previous_time = stamp
-            if body == END:
-                data.ends.append(line)
+        if body.startswith("Campaign run:") and stamp:
+            finish()
+            m = RUN.fullmatch(body)
+            event, name = m.groups() if m else (None, None)
+            active = SortieRecord(str(path), line, stamp, normalize_map_name(name, event), event)
+            active.continued = follows_end
+            follows_end = False
+            previous_time = stamp
+            return
+        if stamp and body == "COMMISSION SCAN":
+            follows_end = False
+            finish()
+            board, showing, urgent = line, False, False
+            return
+        if board and stamp:
+            if body == "SHOWING COMMISSION":
+                showing = True
+            if showing and body == "Urgent commission":
+                urgent = True
+            if body.startswith("[Running]") or body == "COMMISSION RUN":
+                showing = urgent = False
+            if urgent and body.startswith("[Commission]") and body.endswith("(Invalid)"):
+                data.invalid_cards.setdefault(board, []).append(line)
+        # A traceback can span non-timestamped lines. Do not carry an
+        # unrelated failure forward into the next sortie.
+        lower = body.lower()
+        if ("error" in lower or "timeout" in lower
+                or "timed out" in lower or "Game stuck" in body
+                or "logged out" in body or body.startswith(RESTART)):
+            flags = [name for name, rx in ANOMALY_PATTERNS.items() if rx.search(body)]
+            if body.startswith(RESTART):
+                flags.append("restart")
+            if body.startswith("Get oil timeout"):
+                flags.append("oil_timeout")
+            if flags:
+                data.anomalies.append(dict(line=line, time=stamp, flags=flags))
                 if active:
-                    active.end_line, active.end_time = line, stamp
-                    finish()
-                else:
-                    data.orphan_ends.append(line)
-                continue
-            if active is None:
-                continue
-            if body.startswith("Scheduler: End task") or body.startswith("Scheduler: Start task"):
+                    active.anomaly_flags.extend(flags)
+        if not stamp:
+            return
+        if active:
+            if stamp < previous_time:
+                active.oil_reasons.append("time_reversed")
+            previous_time = stamp
+        if body == END:
+            data.ends.append(line)
+            if active:
+                active.end_line, active.end_time = line, stamp
                 finish()
-                continue
-            if body == "<<< ENTER MAP >>>":
-                if active.enter_line:
-                    active.oil_reasons.append("battle_boundary_unclear")
-                active.enter_line = line
-            elif body.startswith("[OCR_OIL "):
-                active.read_oil(line, stamp, body)
-            elif EXTERNAL.search(body):
-                active.oil_reasons.append("oil_external_change_suspected")
-            elif BATTLE_RE.fullmatch(body):
-                active.battles.append(BattleRecord(int(body[7:]), line, stamp))
-            elif body.startswith(STARTS) or body == "Combat end.":
-                if not active.battles or active.battles[-1].completed:
-                    active.oil_reasons.append("battle_boundary_unclear")
-                elif body == "Combat end.":
-                    active.battles[-1].combat_end_line = line
-                    active.battles[-1].combat_end_time = stamp
-                elif not active.battles[-1].started_line:
-                    active.battles[-1].started_line = line
+                follows_end = True
+            else:
+                data.orphan_ends.append(line)
+            return
+        if active is None:
+            if follows_end and (body.startswith(("Scheduler:", "Task call:", "<<< ", "[OCR_OIL "))
+                                or EXTERNAL.search(body)):
+                follows_end = False
+            return
+        if body.startswith("Scheduler: End task") or body.startswith("Scheduler: Start task"):
+            finish()
+            return
+        if body == "<<< ENTER MAP >>>":
+            if active.enter_line:
+                active.oil_reasons.append("battle_boundary_unclear")
+            active.enter_line = line
+        elif body.startswith("[OCR_OIL "):
+            active.read_oil(line, stamp, body)
+        elif EXTERNAL.search(body):
+            active.oil_reasons.append("oil_external_change_suspected")
+        elif BATTLE_RE.fullmatch(body):
+            active.battles.append(BattleRecord(int(body[7:]), line, stamp))
+        elif body.startswith(STARTS) or body == "Combat end.":
+            if not active.battles or active.battles[-1].completed:
+                active.oil_reasons.append("battle_boundary_unclear")
+            elif body == "Combat end.":
+                active.battles[-1].combat_end_line = line
+                active.battles[-1].combat_end_time = stamp
+            elif not active.battles[-1].started_line:
+                active.battles[-1].started_line = line
+
+    parsed = parse_log_file(path, track_anomalies=not compact, on_line=consume, boards_only=compact)
     finish()
-    return data
+    return parsed.snapshots, data
+
+
+@lru_cache(maxsize=64)
+def _cached_log(path, size, modified_ns):
+    """Cache only file-local evidence. Dedupe and map averages depend on the requested range."""
+    return _read_log(path, compact=True)
 
 
 def parse_sorties(path):
-    return _campaign_log(path).sorties
+    return _read_log(path, compact=True)[1].sorties
 
 
 def _uncertain(scan, data):
@@ -332,6 +351,25 @@ def _uncertain(scan, data):
             + sum(e.category_str == "urgent" and e.status == "pending" and not e.has_usable_expire
                   for e in scan.urgent_all)
             + len(data.invalid_cards.get(scan.source_line, [])))
+
+
+def _inferred_costs(trips):
+    """Recover missing final readings within one uninterrupted, single-map interval."""
+    costs = {}
+    for trip, following in zip(trips, trips[1:]):
+        if not trip.missing_final_oil or not following.continued or not following.enter_line:
+            continue
+        if following.start_time < trip.end_time or following.oil_before is None:
+            continue
+        # The next pre-entry value is the previous ending balance. If only the
+        # next in-map value is visible, undo that next entry fee first.
+        after = following.entry_before
+        if after is None:
+            after = following.oil_before + ENTRY_OIL
+        last = next(r["value"] for r in reversed(trip.readings) if r["value"])
+        if after <= last and after < trip.oil_before:
+            costs[trip.start_line] = trip.oil_before - after + ENTRY_OIL
+    return costs
 
 
 def _interval(a, b, data, aborted):
@@ -368,11 +406,14 @@ def _interval(a, b, data, aborted):
         s.start_time < a.scan_time or (s.end_time and s.end_time > b.scan_time) for s in trips
     ):
         reasons.append("interval_time_reversed")
+    # SortieRecord.oil_used remains the raw in-map delta. Count one entry per
+    # sortie, never per battle. full_total is a separate pre-entry OCR cross-check.
+    entry_total = complete * ENTRY_OIL
     oil_total = full_total = None
     if not trips or orphans or len(ends) != len(trips) or any(not s.oil_valid for s in trips):
         reasons.append("oil_denominator_unknown")
     else:
-        oil_total = sum(s.oil_used for s in trips)
+        oil_total = sum(s.oil_used for s in trips) + entry_total
         if all(s.full_oil_used is not None for s in trips):
             full_total = sum(s.full_oil_used for s in trips)
 
@@ -384,6 +425,12 @@ def _interval(a, b, data, aborted):
     if _uncertain(a, data):
         reasons.append("baseline_uncertain")
     valid = not reasons
+    inferred = {}
+    resolved_oil = oil_total if valid else None
+    if reasons == ["oil_denominator_unknown"] and all(s.oil_valid or s.missing_final_oil for s in trips):
+        inferred = _inferred_costs(trips)
+        resolved_oil = sum(s.oil_used + ENTRY_OIL for s in trips if s.oil_valid) + sum(inferred.values())
+    missing = sum(not s.oil_valid for s in trips) - len(inferred)
     return dict(
         record_type="commission_interval", source_file=a.source_file,
         scan_start_line=a.source_line, scan_end_line=b.source_line,
@@ -401,6 +448,8 @@ def _interval(a, b, data, aborted):
         baseline_uncertain_count=_uncertain(a, data),
         observed_zero=(confirmed == 0 and not uncertain and not _uncertain(a, data)),
         valid=valid, invalid_reasons=reasons, oil_used_total=oil_total,
+        entry_oil_total=entry_total, inferred_costs=inferred, inferred_sorties=len(inferred),
+        resolved_oil=resolved_oil, inferred_oil=resolved_oil if not missing else None,
         full_oil_used_total=full_total,
         efficiency=10000 * confirmed / oil_total if valid else None,
         full_efficiency=10000 * confirmed / full_total if valid and full_total else None,
@@ -408,14 +457,19 @@ def _interval(a, b, data, aborted):
 
 
 def _records(path, tracker, compact=False):
-    # The UI only needs interval anomalies, already collected by _campaign_log.
-    parsed = parse_log_file(path, track_anomalies=not compact)
-    data = _campaign_log(path)
+    if compact:
+        info = path.stat()
+        snapshots, data = _cached_log(path.resolve(), info.st_size, info.st_mtime_ns)
+    else:
+        snapshots, data = _read_log(path, compact=False)
     previous = None
     aborted = []
-    for scan in parsed.snapshots:
+    for snapshot in snapshots:
+        # annotate replaces the candidate list. Never mutate a cached board.
+        scan = replace(snapshot) if compact else snapshot
         tracker.annotate(scan)
-        row = scan.to_dict()
+        row = (dict(record_type="commission_scan", scan_complete=scan.scan_complete,
+                    new_urgent_candidates=scan.new_urgent_candidates) if compact else scan.to_dict())
         # Campaign evidence is drawn independently from the lines between
         # scans. The last UI context is never used to attribute a drop.
         row["invalid_urgent_lines"] = data.invalid_cards.get(scan.source_line, [])
@@ -433,7 +487,7 @@ def _records(path, tracker, compact=False):
             yield dict(record_type="sortie", source_file=s.source_file, start_line=s.start_line,
                        map_name=s.map_name, complete=s.complete, duration_seconds=s.duration_seconds,
                        anomaly_flags=s.anomaly_flags, oil_reasons=s.oil_reasons, oil_valid=s.oil_valid,
-                       oil_used=s.oil_used, missing_final_oil=s.missing_final_oil)
+                       oil_used=s.oil_used)
         else:
             yield s.to_dict()
 
@@ -454,11 +508,14 @@ def _times(values):
 
 def _totals(rows):
     oil = sum(r["oil_used_total"] for r in rows)
+    entries = sum(r["entry_oil_total"] for r in rows)
     n = sum(r["confirmed_new_count"] for r in rows)
     full = [r for r in rows if r["full_oil_used_total"]]
     full_oil = sum(r["full_oil_used_total"] for r in full)
     full_n = sum(r["confirmed_new_count"] for r in full)
     return dict(valid_interval_count=len(rows), confirmed_new_total=n, oil_used_total=oil,
+                measured_sortie_count=sum(r["sortie_count"] for r in rows),
+                entry_oil_total=entries, combat_oil_used_total=oil-entries,
                 valid_interval_efficiency=10000*n/oil if oil else None,
                 full_interval_count=len(full), full_oil_used_total=full_oil,
                 full_confirmed_new_total=full_n,
@@ -532,49 +589,47 @@ def analyze_files(paths, reset_between_files=False, stream=None, *, compact=Fals
     return records, result
 
 
-def _reference_totals(rows):
-    included = [r for r in rows if r["reference_oil"] is not None]
-    oil = sum(r["reference_oil"] for r in included)
+def _reference_totals(rows, field="reference_oil"):
+    included = [r for r in rows if r[field] is not None]
+    oil = sum(r[field] for r in included)
     new = sum(r["confirmed_new_count"] for r in included)
-    return dict(intervals=len(included), estimated=sum(r["estimated_sorties"] for r in included),
-                oil=oil, new=new, efficiency=10000 * new / oil if oil else None)
+    runs = sum(r["sortie_count"] for r in included)
+    inferred = sum(r["inferred_sorties"] for r in included)
+    estimated = sum(r["estimated_sorties"] for r in included)
+    return dict(intervals=len(included), runs=runs, measured=runs-inferred-estimated, inferred=inferred,
+                estimated=estimated, oil=oil, new=new, efficiency=10000 * new / oil if oil else None)
 
 
 def analyze_dashboard(paths, progress=None):
     """One profile and date range. Leave the original measured results untouched."""
     records, measured = analyze_files(paths, compact=True, progress=progress)
-    sorties = {}
     samples = collections.defaultdict(list)
     intervals = []
     for row in records:
         if row["record_type"] == "commission_interval":
             intervals.append(row)
-        else:
-            sorties[row["source_file"], row["start_line"]] = row
-            if row["map_name"] and row["oil_valid"]:
-                samples[row["map_name"]].append(row["oil_used"])
+        elif row["map_name"] and row["oil_valid"]:
+            samples[row["map_name"]].append(row["oil_used"] + ENTRY_OIL)
 
     averages = {name: sum(values) / len(values) for name, values in samples.items()}
     by_map = collections.defaultdict(list)
     for row in intervals:
         name = row["map_name"]
-        row["reference_oil"] = row["oil_used_total"] if row["valid"] else None
+        row["reference_oil"] = row["inferred_oil"]
         row["estimated_sorties"] = 0
         if row["map_status"] != "single_map":
             continue
         by_map[name].append(row)
-        # Only replace entire sorties missing a final reading. No estimates for
-        # mixed maps, interrupted runs, ambiguous commissions or external oil changes.
-        if row["invalid_reasons"] != ["oil_denominator_unknown"] or name not in averages:
-            continue
-        trips = [sorties[row["source_file"], line] for line in row["sortie_start_lines"]]
-        if all(s["oil_valid"] or s["missing_final_oil"] for s in trips):
-            row["estimated_sorties"] = len(row["invalid_oil_lines"])
-            row["reference_oil"] = sum(s["oil_used"] if s["oil_valid"] else averages[name]
-                                       for s in trips)
+        # Only the unresolved sorties need the mean. It already includes entry.
+        if row["resolved_oil"] is not None and row["inferred_oil"] is None and name in averages:
+            row["estimated_sorties"] = len(row["invalid_oil_lines"]) - row["inferred_sorties"]
+            row["reference_oil"] = row["resolved_oil"] + row["estimated_sorties"] * averages[name]
 
     reference = _reference_totals(intervals)
     reference["by_map"] = {name: _reference_totals(rows) for name, rows in sorted(by_map.items())}
+    reference["with_inference"] = _reference_totals(intervals, "inferred_oil")
+    for name, rows in by_map.items():
+        reference["by_map"][name]["with_inference"] = _reference_totals(rows, "inferred_oil")
     reference["averages"] = averages
     reference["sample_counts"] = {name: len(values) for name, values in samples.items()}
     return measured, reference, intervals
