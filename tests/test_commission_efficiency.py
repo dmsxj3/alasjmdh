@@ -107,6 +107,55 @@ class TestEfficiency(unittest.TestCase):
         self.assertEqual(rows[0]["campaign_end_count"], 1)
         self.assertIn("interval_unknown_map", rows[0]["invalid_reasons"])
 
+    def test_legacy_main_and_modern_counter_do_not_double_count(self):
+        old = ["CAMPAIGN_16_3", "Count: 0", ENTER] + sortie()[1:]
+        new = ["CAMPAIGN_16_3", RUN.replace("2_4", "16_3"), "Count: 1", ENTER] + sortie()[1:]
+        row = self.interval(old + new)
+        self.assertEqual((row["map_name"], row["sortie_count"], row["oil_used_total"]), ("16-3", 2, 34))
+        self.assertEqual(analyze_dashboard([self.path])[1]["oil"], 34)
+
+    def test_legacy_event_needs_matching_stage_in_this_task(self):
+        origin = "Stage name b3 is from event event_a"
+        trip = ["B3", "Count remain: 2", ENTER] + sortie()[1:]
+        row = self.interval([origin] + trip + trip)
+        self.assertEqual((row["map_name"], row["oil_used_total"]), ("event_a/b3", 34))
+        for prefix in ([], [origin, "Scheduler: End task `GemsFarming`"],
+                       [origin, "Scheduler: Start task `Event2`"], [origin.replace("b3", "d3")]):
+            self.assertEqual(self.interval(prefix + trip)["map_status"], "unknown")
+        row = self.interval([origin] + trip + [origin.replace("event_a", "event_b")] + trip)
+        self.assertEqual(row["map_status"], "map_changed")
+
+    def test_pre_entry_emotion_delay_and_fleet_change(self):
+        for stop in ("Emotion control", "<<< FINDING FLAGSHIP >>>", "<<< FINDING VANGUARD >>>"):
+            row = self.interval(sortie() + [RUN, "Count: 1", oil(93), stop] + sortie())
+            self.assertTrue(row["valid"])
+            self.assertEqual((row["sortie_count"], row["entry_oil_total"], row["oil_used_total"]), (2, 20, 34))
+            self.assertEqual(len(self.trips), 2)
+
+    def test_other_stage_cancelled_before_or_after_entry(self):
+        main = ["CAMPAIGN_16_3", "Count: 0", ENTER] + sortie()[1:]
+        event = ["B3", "Count: 0"]
+        delayed = event + ["Delay current task to prevent emotion control in the future",
+                           "<<< SCRIPT END >>>", "Emotion control"]
+        row = self.interval(delayed + main)
+        self.assertEqual((row["map_name"], row["oil_used_total"]), ("16-3", 17))
+        row = self.interval(main + event + [ENTER, "<<< ENTER MAP CANCEL >>>"] + main)
+        self.assertIn("sortie_incomplete", row["invalid_reasons"])
+        self.assertIsNone(row["inferred_oil"])
+
+    def test_pre_entry_change_breaks_oil_continuity(self):
+        missing = [RUN, ENTER, "BATTLE_0", oil(200), START, END]
+        change = [RUN, "<<< FINDING FLAGSHIP >>>"]
+        self.write(scan() + missing + change + [RUN, ENTER] + sortie(169, 162)[1:] + scan(card()))
+        _, ref, _ = analyze_dashboard([self.path])
+        self.assertEqual((ref["runs"], ref["inferred"], ref["estimated"], ref["oil"]), (2, 0, 1, 34))
+
+    def test_preparation_does_not_hide_real_interruptions(self):
+        for partial in ([], [ENTER, "Emotion control"], ["BATTLE_0", "<<< FINDING FLAGSHIP >>>"]):
+            row = self.interval(sortie() + [RUN] + partial)
+            self.assertIn("sortie_incomplete", row["invalid_reasons"])
+        self.assertTrue(self.interval([RUN, "<<< FINDING FLAGSHIP >>>", ENTER] + sortie()[1:])["valid"])
+
     def test_no_sortie(self):
         r = self.interval([oil(123)])
         self.assertEqual(r["map_status"], "unknown")

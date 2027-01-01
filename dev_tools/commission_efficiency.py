@@ -25,6 +25,10 @@ from dev_tools.commission_log_analyzer import (
 )
 
 RUN = re.compile(r'^Campaign run:\s*(?:event="?([^",\s]+)"?,\s*)?name="?([^",\s]+)"?\s*$')
+LEGACY_EVENT = re.compile(r"Stage name (\S+) is from event (\S+)")
+RUN_COUNT = re.compile(r"Count(?: remain)?: \d+")
+PRE_ENTRY_STOPS = {"Emotion control", "Delay current task to prevent emotion control in the future",
+                   "<<< FINDING FLAGSHIP >>>", "<<< FINDING VANGUARD >>>"}
 OIL = re.compile(r'^\[OCR_OIL\s+[^]]+\]\s*(\d+|\d{1,3}(?:,\d{3})+)$')
 ENTRY_OIL = 10
 END = "<<< CAMPAIGN END >>>"
@@ -239,25 +243,55 @@ def _read_log(path, compact):
     board = None
     previous_time = None
     follows_end = False
+    previous_line = event_stage = None
+    preparation_stopped = False
 
     def finish():
-        nonlocal active
+        nonlocal active, preparation_stopped
         if active:
-            active.measure()
-            data.sorties.append(active)
+            # ALAS announces a run before checking morale or changing ships.
+            started = active.enter_line or active.battles or active.complete
+            if started or not preparation_stopped or active.oil_reasons:
+                active.measure()
+                data.sorties.append(active)
             active = None
+            preparation_stopped = False
 
     def consume(line, raw, parsed):
         nonlocal active, showing, urgent, board, previous_time, follows_end
+        nonlocal previous_line, event_stage, preparation_stopped
+        previous, previous_line = previous_line, parsed
         if parsed:
             stamp, body = parsed
         else:
             stamp, body = None, raw.strip()
 
+        # Older logs put the stage heading immediately before Count. Event
+        # headings such as B3 need the matching folder from this task.
+        if body.startswith("Stage name "):
+            event_stage = LEGACY_EVENT.fullmatch(body)
+        elif event_stage and body.startswith(("Scheduler: Start task", "Scheduler: End task", "COMMISSION SCAN")):
+            event_stage = None
+
+        run = None
         if body.startswith("Campaign run:") and stamp:
-            finish()
+            event_stage = None
             m = RUN.fullmatch(body)
-            event, name = m.groups() if m else (None, None)
+            run = m.groups() if m else (None, None)
+        elif previous and stamp and body.startswith("Count") and RUN_COUNT.fullmatch(body):
+            title = previous[1]
+            if re.fullmatch(r"CAMPAIGN_\d+_\d+", title):
+                run = "campaign_main", title.lower()
+            elif event_stage and title == event_stage[1].upper():
+                run = event_stage[2], title.lower()
+            elif re.fullmatch(r"[A-Z]+\d+|SP|EX", title):
+                # An unidentified event still interrupts a different stage.
+                run = None, None
+            if run:
+                line, stamp = line - 1, previous[0]
+        if run:
+            finish()
+            event, name = run
             active = SortieRecord(str(path), line, stamp, normalize_map_name(name, event), event)
             active.continued = follows_end
             follows_end = False
@@ -319,6 +353,8 @@ def _read_log(path, compact):
             if active.enter_line:
                 active.oil_reasons.append("battle_boundary_unclear")
             active.enter_line = line
+        elif body in PRE_ENTRY_STOPS:
+            preparation_stopped = True
         elif body.startswith("[OCR_OIL "):
             active.read_oil(line, stamp, body)
         elif EXTERNAL.search(body):
@@ -341,7 +377,7 @@ def _read_log(path, compact):
 
 # Only the dashboard uses the cache. CLI evidence still includes every battle and reading.
 # Bump the format when changing the extracted facts, not for display changes.
-_CACHE_VERSION = 1
+_CACHE_VERSION = 2
 _Run = collections.namedtuple("_Run", (
     "start_line start_time end_time map_name complete duration_seconds anomaly_flags "
     "oil_reasons oil_valid oil_used full_oil_used missing_final_oil continued "
