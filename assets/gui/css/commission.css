@@ -26,11 +26,15 @@
 #pywebio-scope-commission_efficiency .ce-meta {
     margin: 1.3rem 0 .65rem;
     font-size: .9rem;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: .4rem;
 }
 
 #pywebio-scope-commission_efficiency .ce-rates {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     border: 1px solid var(--rule);
 }
 
@@ -41,6 +45,9 @@
 
 #pywebio-scope-commission_efficiency section + section {
     border-left: 1px solid var(--rule);
+}
+
+#pywebio-scope-commission_efficiency section:last-child {
     background: var(--tint);
 }
 
@@ -124,7 +131,7 @@
     }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 990px) {
     #pywebio-scope-commission_efficiency .ce-rates {
         grid-template-columns: 1fr;
     }

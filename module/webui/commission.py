@@ -6,7 +6,7 @@ from pathlib import Path
 from pywebio.output import clear, put_buttons, put_html, put_scope, put_text, toast, use_scope
 from pywebio.pin import pin
 
-from dev_tools.commission_efficiency import analyze_dashboard
+from dev_tools.commission_efficiency import ENTRY_OIL, analyze_dashboard
 from module.webui.lang import t
 from module.webui.pin import put_select
 from module.webui.utils import filepath_css
@@ -47,8 +47,13 @@ def _table(keys, rows):
 def _basis(row, averages):
     if row["valid"]:
         return _label("Measured")
-    if row["estimated_sorties"]:
-        return _label("Filled", row["estimated_sorties"])
+    if row["reference_oil"] is not None:
+        parts = []
+        if row["inferred_sorties"]:
+            parts.append(_label("InferredCount", row["inferred_sorties"]))
+        if row["estimated_sorties"]:
+            parts.append(_label("Filled", row["estimated_sorties"]))
+        return " · ".join(parts)
     reasons = row["invalid_reasons"]
     for reason, label in (
         ("map_changed_between_scans", "Mixed"), ("no_complete_sortie", "NoSortie"),
@@ -72,11 +77,13 @@ def _comparison(measured, reference):
         ref = reference["by_map"].get(name, {})
         seconds = measured["duration_seconds"].get(name, {}).get("median")
         duration = "—" if seconds is None else "{:d}:{:02d}".format(*divmod(round(seconds), 60))
-        rows.append([name, _number(actual.get("valid_interval_efficiency")), _number(ref.get("efficiency")),
+        rows.append([name, _number(actual.get("valid_interval_efficiency")),
+                     _number(ref.get("with_inference", {}).get("efficiency")), _number(ref.get("efficiency")),
                      _number(reference["averages"].get(name)), reference["sample_counts"].get(name, 0),
-                     ref.get("estimated", 0), duration])
+                     ref.get("inferred", 0), ref.get("estimated", 0), duration])
     return (f'<h3>{_label("Maps")}</h3>' +
-            _table(["Stage", "Measured", "Reference", "Mean", "Samples", "Estimated", "Median"], rows))
+            _table(["Stage", "Measured", "WithInference", "Reference", "Mean", "Samples",
+                    "Inferred", "Estimated", "Median"], rows))
 
 
 def _details(intervals, averages):
@@ -93,29 +100,31 @@ def _details(intervals, averages):
             _table(["Interval", "Stage", "Runs", "New", "Oil", "Basis"], rows) + "</details>")
 
 
-def _metric(title, rate, new, oil, count, note=""):
+def _metric(title, rate, new, oil, count, runs):
     text = _label("Counts", new, _number(oil), count) if count else _label("NoData")
+    note = _label("RunCount", runs)
     return (f'<section><header>{_label(title)}<small>{note}</small></header>'
             f'<div><strong>{_number(rate)}</strong> {_label("Unit")}</div><span>{text}</span></section>')
 
 
 def _report(name, days, measured, reference, intervals):
     dates = days[0] if len(days) == 1 else days[0] + " – " + days[-1]
-    meta = f'<div class="ce-meta"><b>{escape(name)}</b> · {dates} · {_label("Files", len(days))}</div>'
+    meta = (f'<div class="ce-meta"><span><b>{escape(name)}</b> · {dates} · {_label("Files", len(days))}</span>'
+            f'<span>{_label("Entry", ENTRY_OIL)}</span></div>')
     if not intervals:
         return meta + f'<p>{_label("NoScans", measured["complete_scan_count"])}</p>'
 
     actual = _metric("Measured", measured["valid_interval_efficiency"], measured["confirmed_new_total"],
-                     measured["oil_used_total"], measured["valid_interval_count"])
-    note = _label("EstimateCount", reference["estimated"]) if reference["estimated"] else ""
+                     measured["oil_used_total"], measured["valid_interval_count"], measured["measured_sortie_count"])
+    ref = reference["with_inference"]
+    inferred = _metric("WithInference", ref["efficiency"], ref["new"], ref["oil"], ref["intervals"], ref["runs"])
     combined = _metric("Reference", reference["efficiency"], reference["new"], reference["oil"],
-                       reference["intervals"], note)
+                       reference["intervals"], reference["runs"])
+    counts = _label("EstimateCount", reference["measured"], reference["inferred"], reference["estimated"])
     observed = _label("Observed", measured["observed_new_total"], measured["observed_uncertain_total"],
                       len(intervals), len(intervals) - reference["intervals"])
     rules = [_label("Formula"), _label("Method")]
-    if measured["full_interval_count"]:
-        rules.append(_label("Entry", _number(measured["full_efficiency"]), measured["full_interval_count"]))
-    return (meta + f'<div class="ce-rates">{actual}{combined}</div><p>{observed}</p>'
+    return (meta + f'<div class="ce-rates">{actual}{inferred}{combined}</div><p>{counts}</p><p>{observed}</p>'
             + _comparison(measured, reference)
             + _details(intervals, reference["averages"])
             + f'<details><summary>{_label("Rules")}</summary>'

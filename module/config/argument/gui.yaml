@@ -88,9 +88,11 @@ CommissionEfficiency:
   Progress:
   Files:
   Measured:
+  WithInference:
   Reference:
   Unit:
   Counts:
+  RunCount:
   NoData:
   Observed:
   EstimateCount:
@@ -99,6 +101,7 @@ CommissionEfficiency:
   Stage:
   Mean:
   Samples:
+  Inferred:
   Estimated:
   Median:
   Rules:
@@ -111,6 +114,7 @@ CommissionEfficiency:
   New:
   Oil:
   Basis:
+  InferredCount:
   Filled:
   NoSortie:
   Mixed:

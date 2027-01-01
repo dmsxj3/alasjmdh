@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from dev_tools.commission_efficiency import analyze_dashboard, analyze_files, main, parse_sorties
+from dev_tools.commission_efficiency import _cached_log, analyze_dashboard, analyze_files, main, parse_sorties
 
 
 RUN = 'Campaign run: event="campaign_main", name=campaign_2_4'
@@ -75,8 +75,9 @@ class TestEfficiency(unittest.TestCase):
         r = self.interval(sortie(121, 104))
         self.assertTrue(r["valid"])
         self.assertEqual((r["map_name"], r["map_status"]), ("2-4", "single_map"))
-        self.assertEqual((r["oil_used_total"], r["confirmed_new_count"]), (17, 1))
-        self.assertAlmostEqual(r["efficiency"], 10000 / 17)
+        self.assertEqual((r["oil_used_total"], r["confirmed_new_count"]), (27, 1))
+        self.assertEqual(self.stats["combat_oil_used_total"], 17)
+        self.assertAlmostEqual(r["efficiency"], 10000 / 27)
         self.assertEqual(self.trips[0]["duration_seconds"], 6)
         self.assertEqual(self.trips[0]["oil_before_rule"], "after_first_header")
 
@@ -114,9 +115,11 @@ class TestEfficiency(unittest.TestCase):
     def test_external_oil_between_sorties(self):
         r = self.interval(sortie(100, 93) + ["Mail", oil(253), "Reward receive"] + sortie(253, 242))
         self.assertTrue(r["valid"])
-        self.assertEqual(r["oil_used_total"], 18)
+        self.assertEqual(r["oil_used_total"], 38)
         self.assertEqual(r["sortie_count"], 2)
-        self.assertEqual(self.stats["oil_used_total"], 18)
+        self.assertEqual(self.stats["oil_used_total"], 38)
+        self.assertEqual(self.stats["combat_oil_used_total"], 18)
+        self.assertEqual(self.stats["entry_oil_total"], 20)
 
     def test_increase_inside_sortie_including_transient(self):
         for lines in [sortie(100, 101), [RUN, "BATTLE_0", oil(100), oil(110), START, DONE, oil(95), END],
@@ -141,7 +144,7 @@ class TestEfficiency(unittest.TestCase):
 
     def test_pre_header_and_latest_after(self):
         r = self.interval([RUN, oil(101), "BATTLE_0", START, DONE, oil(96), oil(92), END, oil(1001)])
-        self.assertEqual(r["oil_used_total"], 9)
+        self.assertEqual(r["oil_used_total"], 19)
         self.assertEqual(self.trips[0]["oil_before_rule"], "before_first_header")
         self.assertEqual(self.trips[0]["oil_after"], 92)
 
@@ -155,6 +158,7 @@ class TestEfficiency(unittest.TestCase):
         self.assertEqual([b["oil_used"] for b in s["battles"][:2]], [3, 5])
         self.assertEqual((s["oil_before"], s["oil_after"], s["oil_used"]), (100, 92, 8))
         self.assertEqual(s["entry_oil_used"], 10)
+        self.assertEqual(r["oil_used_total"], 18)
         self.assertEqual(r["full_oil_used_total"], 18)
 
     def test_last_fight_did_start(self):
@@ -179,7 +183,7 @@ class TestEfficiency(unittest.TestCase):
         r = self.interval(sortie(), end=scan())
         self.assertTrue(r["valid"])
         self.assertEqual(r["efficiency"], 0)
-        self.assertEqual(self.stats["oil_used_total"], 7)
+        self.assertEqual(self.stats["oil_used_total"], 17)
 
     def test_uncertain_zero_and_nonzero_both_separate(self):
         for extra in ([], [card("B", "5:00:00", "urgent_ship")]):
@@ -214,7 +218,7 @@ class TestEfficiency(unittest.TestCase):
             rows = self.analyze(scan(card()) + sortie() + scan() + sortie(93, 83) + scan(card(expire=expiry)))
             self.assertEqual(rows[-1]["uncertain_count"], 0)
             self.assertEqual(rows[-1]["confirmed_new_count"], count)
-            self.assertAlmostEqual(self.stats["valid_interval_efficiency"], count*10000/17)
+            self.assertAlmostEqual(self.stats["valid_interval_efficiency"], count*10000/37)
 
     def test_filtered_and_popup(self):
         items = [card(genre=g) for g in ("night_oil", "daily_event", "daily_resource", "extra_cube")]
@@ -259,7 +263,8 @@ class TestEfficiency(unittest.TestCase):
                        "Auto Search combat execute", DONE]
         stages.extend(["BATTLE_6", "Auto search moving", oil(16910), END])
         r = self.interval(stages)
-        self.assertEqual((r["oil_used_total"], r["full_oil_used_total"]), (18, None))
+        self.assertEqual((r["oil_used_total"], r["full_oil_used_total"]), (28, None))
+        self.assertEqual(r["entry_oil_total"], 10)
         s = self.trips[0]
         self.assertEqual((s["battle_headers"], s["combat_end_count"]), (7, 6))
         self.assertTrue(s["settlement_header"])
@@ -271,12 +276,13 @@ class TestEfficiency(unittest.TestCase):
         self.assertIn("baseline_uncertain", r["invalid_reasons"])
         self.assertIsNone(r["efficiency"])
 
-    def test_missing_entry_is_not_assumed_to_be_ten(self):
+    def test_entry_is_charged_once_and_raw_ocr_is_independent(self):
         rows = self.analyze(scan() + [RUN, oil(115), ENTER] + sortie()[1:] + scan()
                             + [RUN, ENTER] + sortie(82, 70)[1:] + scan())
         self.assertEqual([s["oil_used"] for s in self.trips], [7, 12])
         self.assertEqual([s["full_oil_used"] for s in self.trips], [22, None])
-        self.assertEqual(self.stats["oil_used_total"], 19)
+        self.assertEqual(self.stats["oil_used_total"], 39)
+        self.assertEqual(self.stats["combat_oil_used_total"], 19)
         self.assertEqual(self.stats["full_oil_used_total"], 22)
         self.assertEqual(rows[1]["full_efficiency"], None)
 
@@ -330,12 +336,12 @@ class TestEfficiency(unittest.TestCase):
                    sortie(93, 73) + missing + scan(card("B", "8:00:00")))
         measured, reference, rows = analyze_dashboard([self.path])
         self.assertEqual(measured, analyze_files([self.path])[1])
-        self.assertEqual((measured["confirmed_new_total"], measured["oil_used_total"]), (1, 10))
-        self.assertEqual(reference["averages"], {"2-4": 15})
+        self.assertEqual((measured["confirmed_new_total"], measured["oil_used_total"]), (1, 20))
+        self.assertEqual(reference["averages"], {"2-4": 25})
         self.assertEqual(reference["sample_counts"], {"2-4": 2})
-        self.assertEqual([r["reference_oil"] for r in rows], [10, 35])
+        self.assertEqual([r["reference_oil"] for r in rows], [20, 55])
         self.assertEqual((reference["intervals"], reference["estimated"]), (2, 1))
-        self.assertAlmostEqual(reference["efficiency"], 20000 / 45)
+        self.assertAlmostEqual(reference["efficiency"], 20000 / 75)
         self.assertIsNone(rows[1]["efficiency"])
 
     def test_dashboard_matches_only_the_same_map_across_logs(self):
@@ -351,9 +357,9 @@ class TestEfficiency(unittest.TestCase):
         measured, ref, rows = analyze_dashboard([other, self.path])
         self.assertEqual(measured, analyze_files([self.path, other])[1])
         self.assertEqual(len(rows), 3)
-        self.assertEqual(ref["averages"], {"2-4": 7, "12-1": 20})
-        self.assertEqual(ref["by_map"]["2-4"]["oil"], 14)
-        self.assertAlmostEqual(ref["efficiency"], 10000 / 34)
+        self.assertEqual(ref["averages"], {"2-4": 17, "12-1": 30})
+        self.assertEqual(ref["by_map"]["2-4"]["oil"], 34)
+        self.assertAlmostEqual(ref["efficiency"], 10000 / 64)
 
     def test_dashboard_does_not_estimate_unreliable_intervals(self):
         missing = [RUN, "BATTLE_0", oil(90), START, END]
@@ -382,6 +388,70 @@ class TestEfficiency(unittest.TestCase):
         measured, ref, rows = analyze_dashboard([self.path])
         self.assertEqual(measured["valid_interval_efficiency"], 0)
         self.assertEqual(ref["efficiency"], 0)
+
+    def test_continuous_entry_recovers_last_fight_instead_of_using_mean(self):
+        # 12-1: 12728 in-map, last reading 12710, next in-map 12697.
+        # The first sortie used 21 combat oil plus 10 entry, not the other run's 17.
+        missing = [RUN, oil(12738), ENTER, "BATTLE_0", oil(12728), START, DONE,
+                   "BATTLE_1", oil(12710), START, END]
+        for pre in ([], [oil(12707)]):
+            following = [RUN, "In auto search menu, skip ensure_campaign_ui."] + pre + [ENTER]
+            self.write(scan() + missing + following + sortie(12697, 12690)[1:] + scan(card()))
+            measured, ref, rows = analyze_dashboard([self.path])
+            self.assertIsNone(measured["valid_interval_efficiency"])
+            self.assertEqual(list(rows[0]["inferred_costs"].values()), [31])
+            self.assertEqual((ref["inferred"], ref["estimated"], ref["measured"]), (1, 0, 1))
+            self.assertEqual(ref["averages"], {"2-4": 17})
+            self.assertEqual(ref["with_inference"]["oil"], 48)
+            self.assertAlmostEqual(ref["efficiency"], 10000 / 48)
+
+    def test_inference_then_mean_within_one_interval(self):
+        # Two missing tails followed by a direct run and a final missing tail.
+        def missing(n):
+            return [RUN, ENTER, "BATTLE_0", oil(n), START, END]
+
+        trips = missing(200) + missing(169) + [RUN, ENTER] + sortie(137, 130)[1:] + missing(120)
+        self.write(scan() + trips + scan(card()))
+        measured, ref, rows = analyze_dashboard([self.path])
+        self.assertEqual((ref["measured"], ref["inferred"], ref["estimated"]), (1, 2, 1))
+        self.assertEqual(ref["oil"], 31 + 32 + 17 + 17)
+        self.assertIsNone(ref["with_inference"]["efficiency"])
+        self.assertFalse(rows[0]["valid"])
+
+    def test_no_inference_after_task_change_or_external_oil_change(self):
+        missing = [RUN, ENTER, "BATTLE_0", oil(200), START, END]
+        for gap in (["Scheduler: Start task `Research`"], ["<<< REWARD RECEIVE >>>"], ["Buy oil"]):
+            self.write(scan() + missing + gap + [RUN, ENTER] + sortie(169, 162)[1:] + scan(card()))
+            _, ref, rows = analyze_dashboard([self.path])
+            self.assertEqual((ref["inferred"], ref["estimated"], ref["oil"]), (0, 1, 34))
+        self.write(scan() + missing + [RUN, ENTER] + sortie(250, 243)[1:] + scan(card()))
+        self.assertEqual(analyze_dashboard([self.path])[1]["inferred"], 0)
+
+    def test_no_inference_across_boards_and_no_mean_without_a_sample(self):
+        missing = [RUN, ENTER, "BATTLE_0", oil(200), START, END]
+        self.write(scan() + missing + scan(card()))
+        self.assertIsNone(analyze_dashboard([self.path])[1]["efficiency"])
+        self.write(scan() + missing + scan(card()) + [RUN, ENTER] + sortie(169, 162)[1:] + scan())
+        _, ref, rows = analyze_dashboard([self.path])
+        self.assertEqual((ref["inferred"], ref["estimated"]), (0, 1))
+        self.assertEqual(rows[0]["reference_oil"], 17)
+
+    def test_file_cache_reuses_history_but_not_results_or_old_tail(self):
+        second = self.folder / "2026-12-31_71测试.txt"
+        self.write(scan(card()) + sortie() + scan())
+        self.write(scan() + sortie(100, 92) + scan(card("B")), second)
+        _cached_log.cache_clear()
+        self.addCleanup(_cached_log.cache_clear)
+        before = analyze_dashboard([self.path, second])
+        self.assertEqual(_cached_log.cache_info().misses, 2)
+        self.assertEqual(analyze_dashboard([second])[0], analyze_files([second])[1])
+        self.assertEqual(analyze_dashboard([self.path, second]), before)
+        self.assertEqual(_cached_log.cache_info().hits, 3)
+        with second.open("a", encoding="utf8") as stream:
+            stream.write("2026-12-31 12:00:01.000 | INFO | COMMISSION SCAN\n")
+        after = analyze_dashboard([self.path, second])
+        self.assertEqual(_cached_log.cache_info().misses, 3)
+        self.assertEqual(after[0]["scan_count"], before[0]["scan_count"] + 1)
 
 
 if __name__ == "__main__":

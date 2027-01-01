@@ -15,6 +15,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Iterable, TextIO
 
@@ -74,6 +75,7 @@ def parse_timestamped_line(line: str) -> tuple[str, str] | None:
     return match.group("timestamp"), match.group("body").strip()
 
 
+@lru_cache(maxsize=2048)
 def parse_clock_seconds(value: str | None) -> int | None:
     """Parse an ALAS duration string into seconds."""
 
@@ -351,7 +353,7 @@ def _finish_pending(parsed: ParsedLog, pending: _PendingCommission | None) -> No
             parsed.pending_expire_missing_count += 1
 
 
-def parse_log_file(path: Path, *, track_anomalies: bool = True) -> ParsedLog:
+def parse_log_file(path: Path, *, track_anomalies: bool = True, on_line=None, boards_only=False) -> ParsedLog:
     """Parse one ALAS log file without retaining its raw text."""
 
     parsed = ParsedLog(source_file=str(path))
@@ -398,6 +400,8 @@ def parse_log_file(path: Path, *, track_anomalies: bool = True) -> ParsedLog:
     with path.open("r", encoding="utf-8", errors="replace") as stream:
         for line_number, raw_line in enumerate(stream, start=1):
             timestamped = parse_timestamped_line(raw_line)
+            if on_line is not None:
+                on_line(line_number, raw_line, timestamped)
             if track_anomalies:
                 record_anomalies(raw_line)
             if pending is not None and timestamped is not None:
@@ -432,37 +436,40 @@ def parse_log_file(path: Path, *, track_anomalies: bool = True) -> ParsedLog:
                 section = None
                 continue
 
-            if body == "Get urgent commission":
-                parsed.get_urgent_events.append(
-                    {
-                        "record_type": "get_urgent",
-                        "source_file": str(path),
-                        "timestamp": timestamp,
-                        "source_line": line_number,
-                    }
-                )
+            if not boards_only:
+                if body == "Get urgent commission":
+                    parsed.get_urgent_events.append(
+                        {
+                            "record_type": "get_urgent",
+                            "source_file": str(path),
+                            "timestamp": timestamp,
+                            "source_line": line_number,
+                        }
+                    )
 
-            if body == "<<< CAMPAIGN END >>>":
-                parsed.campaign_end_count += 1
-            if body.startswith("[battle_count]"):
-                parsed.battle_count_markers += 1
-            oil_match = OCR_OIL_RE.search(body)
-            if oil_match:
-                parsed.oil_ocr_count += 1
-                last_context["oil"] = int(oil_match.group(1).replace(",", ""))
-            if body.startswith("Campaign run:"):
-                match = CAMPAIGN_RUN_RE.search(body)
-                if match:
-                    last_context["campaign_run"] = match.group(1)
-            if CAMPAIGN_HEADING_RE.fullmatch(body):
-                last_context["campaign"] = body
-            battle_match = BATTLE_RE.fullmatch(body)
-            if battle_match:
-                last_context["battle_index"] = int(battle_match.group(1))
+                if body == "<<< CAMPAIGN END >>>":
+                    parsed.campaign_end_count += 1
+                if body.startswith("[battle_count]"):
+                    parsed.battle_count_markers += 1
+                oil_match = OCR_OIL_RE.search(body)
+                if oil_match:
+                    parsed.oil_ocr_count += 1
+                    last_context["oil"] = int(oil_match.group(1).replace(",", ""))
+                if body.startswith("Campaign run:"):
+                    match = CAMPAIGN_RUN_RE.search(body)
+                    if match:
+                        last_context["campaign_run"] = match.group(1)
+                if CAMPAIGN_HEADING_RE.fullmatch(body):
+                    last_context["campaign"] = body
+                battle_match = BATTLE_RE.fullmatch(body)
+                if battle_match:
+                    last_context["battle_index"] = int(battle_match.group(1))
 
-            if body.startswith("[EXPIRE "):
-                parsed.expire_ocr_count += 1
+                if body.startswith("[EXPIRE "):
+                    parsed.expire_ocr_count += 1
 
+            elif current_snapshot is None or (current_snapshot.running_marker_seen and section is None):
+                continue
             if current_snapshot is None:
                 continue
 
@@ -567,6 +574,7 @@ class _Observation:
     entry: CommissionEntry
 
 
+@lru_cache(maxsize=2048)
 def _parse_log_time(value: str | None) -> datetime | None:
     if not value:
         return None
