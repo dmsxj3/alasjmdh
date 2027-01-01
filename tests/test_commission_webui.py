@@ -126,6 +126,31 @@ class TestCommissionPage(unittest.TestCase):
             self.assertEqual(html.count(f'—<small>{labels["RunCount"].format(0)}</small>'), 3)
             self.assertIn("<td>149</td>", html)
 
+    def test_event_names_in_comparison_and_interval_details(self):
+        stages = ["event_20240815_cn/b3", "event_20250520_cn/b3", "event_20261022_cn/t6", "12-1"]
+        measured = {"by_map": {}, "duration_seconds": {}}
+        reference = {"by_map": {s: {} for s in stages}, "averages": {}, "sample_counts": {}}
+        row = dict(interval_start="2026-10-11 13:38", interval_end="2026-10-11 13:45",
+                   reference_oil=None, map_names_seen=stages, sortie_count=4,
+                   confirmed_new_count=1, valid=False, invalid_reasons=["map_changed_between_scans"])
+        for locale in ("zh-CN", "zh-TW", "en-US", "ja-JP"):
+            data = json.loads(Path(f"module/config/i18n/{locale}.json").read_bytes())
+            events = data["Campaign"]["Event"]
+            labels = data["Gui"]["CommissionEfficiency"]
+            translations = {"Campaign.Event." + k: v for k, v in events.items()}
+            with patch.object(lang, "LANG", locale), patch.dict(lang.dic_lang, {locale: translations}), \
+                    patch.object(commission, "t", lambda key, *a: labels[key.split(".")[-1]].format(*a)):
+                table = commission._comparison(measured, reference)
+                details = commission._details([row], {})
+                self.assertEqual(commission._stage_label("event_unknown/b3"), "event_unknown/b3")
+            for html in (table, details):
+                for key in stages[:3]:
+                    folder, stage = key.split("/")
+                    self.assertIn(events[folder] + " · " + stage.upper(), html)
+                    self.assertNotIn(key, html)
+                self.assertIn("12-1", html)
+            self.assertEqual(list(reference["by_map"]), stages)
+
     def test_no_farming_runs_explains_scope_instead_of_missing_scans(self):
         with patch.object(commission, "t", lambda key, *args: key):
             html = commission._report("test_1", ["2027-01-01"], {"complete_scan_count": 2}, {}, [])

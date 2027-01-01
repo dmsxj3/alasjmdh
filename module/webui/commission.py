@@ -7,6 +7,7 @@ from pywebio.output import clear, put_buttons, put_html, put_scope, put_text, to
 from pywebio.pin import pin, pin_on_change, pin_update
 
 from dev_tools.commission_efficiency import ENTRY_OIL, analyze_dashboard
+from module.webui import lang
 from module.webui.lang import t
 from module.webui.pin import put_checkbox, put_select
 from module.webui.utils import filepath_css
@@ -74,6 +75,14 @@ def _basis(row, averages):
     return _label("MissingOil" if row["map_name"] in averages else "NoSamples")
 
 
+def _stage_label(name):
+    folder, _, stage = name.partition("/")
+    if not stage or not folder.startswith("event_"):
+        return name
+    title = lang.dic_lang.get(lang.LANG, {}).get("Campaign.Event." + folder)
+    return f"{title} · {stage.upper()}" if title and title != folder else name
+
+
 def _comparison(measured, reference):
     stages = sorted(set(reference["by_map"]) | set(reference["averages"]))
     if not stages:
@@ -85,7 +94,7 @@ def _comparison(measured, reference):
         inferred = ref.get("with_inference", {})
         seconds = measured["duration_seconds"].get(name, {}).get("median")
         duration = "—" if seconds is None else "{:d}:{:02d}".format(*divmod(round(seconds), 60))
-        rows.append([name,
+        rows.append([_stage_label(name),
                      (actual.get("valid_interval_efficiency"), actual.get("measured_sortie_count", 0)),
                      (inferred.get("efficiency"), inferred.get("runs", 0)),
                      (ref.get("efficiency"), ref.get("runs", 0)),
@@ -104,7 +113,8 @@ def _details(intervals, averages):
         oil = _number(row["reference_oil"])
         if row["reference_oil"] is not None and row["estimated_sorties"]:
             oil = "≈ " + oil
-        rows.append([period, ", ".join(row["map_names_seen"]) or "—", row["sortie_count"],
+        stages = ", ".join(_stage_label(name) for name in row["map_names_seen"])
+        rows.append([period, stages or "—", row["sortie_count"],
                      row["confirmed_new_count"], oil, _basis(row, averages)])
     return (f'<details><summary>{_label("Details")} · {len(rows)}</summary>' +
             _table(["Interval", "Stage", "Runs", "New", "Oil", "Basis"], rows) + "</details>")
