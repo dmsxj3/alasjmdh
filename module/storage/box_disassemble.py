@@ -206,17 +206,26 @@ class EquipmentBoxDisassemble(StorageHandler):
 
     def _process_boxes(self, tasks):
         for tier, stacks in self._scan_boxes(tasks).items():
-            target, keep = tasks[tier]
+            mode, target, keep = tasks[tier]
             stacks.sort(key=lambda item: item[1], reverse=True)
             logger.attr(f'T{tier} stacks', [stock for _, stock in stacks])
             for label, stock in stacks:
-                amount = stock - keep if target is None else target
-                if amount <= 0 or stock - keep < amount:
+                available = stock - keep
+                if mode == 'total':
+                    remaining = target - self.opened[tier]
+                    if remaining <= 0:
+                        break
+                    amount = min(available, remaining)
+                else:
+                    amount = available if mode == 'all' else target
+                if amount <= 0 or available < amount:
                     logger.info(f'Skip T{tier} stock={stock}, keep={keep}, target={target or "all"}')
                     continue
                 if self._process_stack(tier, label, stock, amount) is False:
                     logger.warning('Stopped before confirming this batch')
                     return
+            if mode == 'total':
+                logger.attr(f'T{tier} total opened', f'{self.opened[tier]}/{target}')
 
     def run(self):
         logger.hr('Equipment box disassembly', level=1)
@@ -226,14 +235,14 @@ class EquipmentBoxDisassemble(StorageHandler):
             mode = getattr(self.config, f'{group}_Mode')
             if mode == 'skip':
                 continue
-            target = getattr(self.config, f'{group}_Amount') if mode == 'fixed' else None
+            target = getattr(self.config, f'{group}_Amount') if mode != 'all' else None
             keep = getattr(self.config, f'{group}_Keep')
-            if mode not in ('fixed', 'all') or type(keep) is not int or keep < 0 or \
-                    (mode == 'fixed' and (type(target) is not int or target <= 0)):
+            if mode not in ('fixed', 'total', 'all') or type(keep) is not int or keep < 0 or \
+                    (mode != 'all' and (type(target) is not int or target <= 0)):
                 logger.warning(f'Invalid T{rarity} settings: mode={mode}, amount={target}, keep={keep}')
                 return
-            tasks[rarity] = (target, keep)
-            logger.info(f'T{rarity} target per faction={target or "all"}, keep per faction={keep}')
+            tasks[rarity] = (mode, target, keep)
+            logger.info(f'T{rarity} mode={mode}, target={target or "all"}, keep per faction={keep}')
         if not tasks:
             logger.info('No box tiers selected')
             return

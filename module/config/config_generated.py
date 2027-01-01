@@ -562,17 +562,17 @@ class GeneratedConfig:
     EventStory_SkipBattle = True  # True, False
 
     # Group `EquipmentBoxT1`
-    EquipmentBoxT1_Mode = 'skip'  # skip, fixed, all
+    EquipmentBoxT1_Mode = 'skip'  # skip, fixed, total, all
     EquipmentBoxT1_Amount = 100
     EquipmentBoxT1_Keep = 100
 
     # Group `EquipmentBoxT2`
-    EquipmentBoxT2_Mode = 'skip'  # skip, fixed, all
+    EquipmentBoxT2_Mode = 'skip'  # skip, fixed, total, all
     EquipmentBoxT2_Amount = 100
     EquipmentBoxT2_Keep = 100
 
     # Group `EquipmentBoxT3`
-    EquipmentBoxT3_Mode = 'skip'  # skip, fixed, all
+    EquipmentBoxT3_Mode = 'skip'  # skip, fixed, total, all
     EquipmentBoxT3_Amount = 100
     EquipmentBoxT3_Keep = 100
 

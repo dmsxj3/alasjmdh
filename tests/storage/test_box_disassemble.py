@@ -221,6 +221,42 @@ class TestEquipmentBoxes(unittest.TestCase):
         self.assertEqual(self.pages, [[(1, 100), (1, 199), (1, 400), (1, 116)]])
         self.assertEqual(self.tool.opened, {1: 300})
 
+    def test_total_per_tier_uses_only_largest_when_sufficient(self):
+        for tier, amount in enumerate((6, 5, 7), 1):
+            self.configure(tier, 'total', amount)
+        self.run_tool(*[[(tier, n) for n in (300, 210, 400, 200)] for tier in (3, 2, 1)])
+        self.assertEqual(self.starts, [(1, 400), (2, 400), (3, 400)])
+        self.assertEqual(self.opened, [(1, 6), (2, 5), (3, 7)])
+        self.log.attr.assert_any_call('Total opened', 18)
+
+    def test_total_across_pages_and_batches_uses_remaining(self):
+        self.configure(1, 'total', 125)
+        self.pages = [[(1, 130)], [(1, 205)]]
+        self.names = [[0], [1]]
+        self.show_page(0)
+        self.tool.run()
+        self.assertEqual(self.opened, [(1, 100), (1, 5), (1, 20)])
+        self.assertEqual(self.pages, [[(1, 110)], [(1, 100)]])
+
+    def test_total_respects_each_reserve_and_reports_shortfall(self):
+        self.configure(2, 'total', 8)
+        self.run_tool([(2, 103), (2, 101), (2, 100), (2, 90)])
+        self.assertEqual(self.opened, [(2, 3), (2, 1)])
+        self.log.attr.assert_any_call('T2 total opened', '4/8')
+
+    def test_total_and_per_faction_are_independent(self):
+        self.configure(1, 'fixed', 5)
+        self.configure(2, 'total', 5)
+        self.configure(3, 'all', keep=100)
+        self.run_tool([(1, 300), (1, 150), (2, 300), (2, 150), (3, 103)])
+        self.assertEqual(self.tool.opened, {1: 10, 2: 5, 3: 3})
+
+    def test_invalid_total_does_not_open_storage(self):
+        for amount in (None, -1, 0, 1.2, True):
+            self.configure(1, 'total', amount)
+            self.tool.run()
+        self.tool.ui_goto_storage.assert_not_called()
+
     def test_equal_counts_are_distinct_and_do_not_repeat(self):
         self.configure(2, 'fixed', 25)
         self.run_tool([(2, 175), (2, 175), (2, 150), (2, 124)])
@@ -272,7 +308,7 @@ class TestEquipmentBoxes(unittest.TestCase):
         self.pages = [[(2, 215), (2, 520)], [(2, 520), (2, 422)]]
         self.names = [[0, 1], [1, 2]]
         self.show_page(0)
-        self.assertEqual(sorted(n for _, n in self.tool._scan_boxes({2: (100, 100)})[2]), [215, 422, 520])
+        self.assertEqual(sorted(n for _, n in self.tool._scan_boxes({2: ('total', 100, 100)})[2]), [215, 422, 520])
 
     def test_three_tiers_each_process_four_stacks_once(self):
         for tier in (1, 2, 3):
@@ -483,7 +519,7 @@ class TestBoxConfig(unittest.TestCase):
         self.assertEqual(list(args), groups + ['Storage'])
         for group in groups:
             self.assertEqual(template[group], dict(Mode='skip', Amount=100, Keep=100))
-            self.assertEqual(args[group]['Mode']['option'], ['skip', 'fixed', 'all'])
+            self.assertEqual(args[group]['Mode']['option'], ['skip', 'fixed', 'total', 'all'])
             for name, value in template[group].items():
                 self.assertEqual(getattr(GeneratedConfig, group + '_' + name), value)
                 self.assertEqual(args[group][name]['value'], value)
@@ -492,7 +528,7 @@ class TestBoxConfig(unittest.TestCase):
             self.assertNotIn(TASK, text['Task'][TASK]['name'])
             for group in groups:
                 self.assertNotIn(group + '.', str(text[group]))
-                for mode in ('skip', 'fixed', 'all'):
+                for mode in ('skip', 'fixed', 'total', 'all'):
                     self.assertNotEqual(text[group]['Mode'][mode], mode)
 
     def test_tool_page_start_stop(self):

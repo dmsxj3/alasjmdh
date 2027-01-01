@@ -933,19 +933,19 @@ EventStory:
 EquipmentBoxT1:
   Mode:
     value: skip
-    option: [ skip, fixed, all ]
+    option: [ skip, fixed, total, all ]
   Amount: 100
   Keep: 100
 EquipmentBoxT2:
   Mode:
     value: skip
-    option: [ skip, fixed, all ]
+    option: [ skip, fixed, total, all ]
   Amount: 100
   Keep: 100
 EquipmentBoxT3:
   Mode:
     value: skip
-    option: [ skip, fixed, all ]
+    option: [ skip, fixed, total, all ]
   Amount: 100
   Keep: 100
 IslandProductionPlanner:

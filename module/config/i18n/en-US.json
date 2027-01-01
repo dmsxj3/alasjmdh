@@ -3171,12 +3171,13 @@
       "name": "Mode",
       "help": "Start with the largest stack in this tier. Open all still respects each faction’s reserve.",
       "skip": "Skip",
-      "fixed": "Open a fixed number",
+      "fixed": "Fixed number per faction",
+      "total": "Total for this tier",
       "all": "Open all"
     },
     "Amount": {
-      "name": "Boxes per faction",
-      "help": "Open this many boxes for each faction. Skip stacks with too few boxes after reserving. Setting 100 opens up to 400 boxes."
+      "name": "Boxes to open",
+      "help": "With 6, the tier total opens up to 6 boxes across all factions. The per-faction mode opens up to 24, skipping stacks with fewer than 6 available after reserves."
     },
     "Keep": {
       "name": "Reserve per faction",
@@ -3192,12 +3193,13 @@
       "name": "Mode",
       "help": "Start with the largest stack in this tier. Open all still respects each faction’s reserve.",
       "skip": "Skip",
-      "fixed": "Open a fixed number",
+      "fixed": "Fixed number per faction",
+      "total": "Total for this tier",
       "all": "Open all"
     },
     "Amount": {
-      "name": "Boxes per faction",
-      "help": "Open this many boxes for each faction. Skip stacks with too few boxes after reserving. Setting 100 opens up to 400 boxes."
+      "name": "Boxes to open",
+      "help": "With 6, the tier total opens up to 6 boxes across all factions. The per-faction mode opens up to 24, skipping stacks with fewer than 6 available after reserves."
     },
     "Keep": {
       "name": "Reserve per faction",
@@ -3213,12 +3215,13 @@
       "name": "Mode",
       "help": "Start with the largest stack in this tier. Open all still respects each faction’s reserve.",
       "skip": "Skip",
-      "fixed": "Open a fixed number",
+      "fixed": "Fixed number per faction",
+      "total": "Total for this tier",
       "all": "Open all"
     },
     "Amount": {
-      "name": "Boxes per faction",
-      "help": "Open this many boxes for each faction. Skip stacks with too few boxes after reserving. Setting 100 opens up to 400 boxes."
+      "name": "Boxes to open",
+      "help": "With 6, the tier total opens up to 6 boxes across all factions. The per-faction mode opens up to 24, skipping stacks with fewer than 6 available after reserves."
     },
     "Keep": {
       "name": "Reserve per faction",
