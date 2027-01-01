@@ -53,7 +53,7 @@ class TestEquipmentBoxes(unittest.TestCase):
         self.scroll = self.replace(box, 'MATERIAL_SCROLL')
         self.scroll.appear.side_effect = lambda main: len(self.pages) > 1
         self.scroll.at_top.side_effect = lambda main: self.index == 0
-        self.scroll.prev_page.side_effect = lambda main, page: self.show_page(self.index - 1)
+        self.tool._previous_material_page = lambda: self.show_page(self.index - 1)
         self.scroll.set_bottom.side_effect = lambda main: self.show_page(len(self.pages) - 1)
         self.replace(box.Digit, 'ocr', autospec=True, side_effect=self.ocr)
         self.log = self.replace(box, 'logger')
@@ -368,6 +368,29 @@ class TestEquipmentBoxes(unittest.TestCase):
 
 
 class TestBoxScreenshots(unittest.TestCase):
+    def test_short_scroll_thumb_cannot_jump_a_box_row(self):
+        tool = object.__new__(box.EquipmentBoxDisassemble)
+        tool.device = Mock()
+        tool._wait_until_storage_stable = Mock()
+        for moved in (True, False):
+            with self.subTest(moved=moved):
+                tool.device.reset_mock()
+                tool.device.image = load_image(SAMPLES / 'scroll-before.png')
+                def screenshot():
+                    if moved:
+                        tool.device.image = load_image(SAMPLES / 'scroll-after.png')
+                tool.device.screenshot.side_effect = screenshot
+                tool._previous_material_page()
+                start, end = tool.device.swipe.call_args[0]
+                self.assertEqual(start[0], end[0])
+                self.assertTrue(1257 <= start[0] <= 1263)
+                self.assertTrue(474 <= start[1] <= 482)
+                self.assertEqual(start[1] - end[1], 41)
+                if moved:
+                    tool.device.click_record_remove.assert_called_once_with(box.MATERIAL_SCROLL.name)
+                else:
+                    tool.device.click_record_remove.assert_not_called()
+
     def test_quantities(self):
         self.assertEqual(box.BOX_STOCK.ocr(load_image(SAMPLES / 'stock-5.png')), 31086)
         for digits, remaining in [(1, 3), (4, 2073), (5, 30986)]:

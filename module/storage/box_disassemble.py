@@ -117,6 +117,20 @@ class EquipmentBoxDisassemble(StorageHandler):
             if confirmed and self._storage_in_material() and not self.appear(EQUIP_CONFIRM_2, offset=(20, 20)):
                 return True
 
+    def _previous_material_page(self):
+        # Varying the drag start independently of the end can skip an entire row on a short thumb.
+        scroll = MATERIAL_SCROLL
+        before = scroll.cal_position(main=self)
+        left, y, right, _ = scroll.position_to_screen(before, random_range=(0, 0))
+        x = (left + right) // 2
+        distance = round(scroll.length * 0.6)
+        self.device.swipe((x, y), (x, y - distance), name=scroll.name)
+        self.device.screenshot()
+        self._wait_until_storage_stable()
+        # Only a verified advance counts as progress. Repeated swipes on a stuck page still trip ALAS.
+        if scroll.appear(main=self) and before - scroll.cal_position(main=self) > scroll.drag_threshold:
+            self.device.click_record_remove(scroll.name)
+
     def _material_pages(self):
         if MATERIAL_SCROLL.appear(main=self) and MATERIAL_SCROLL.set_bottom(main=self):
             self._wait_until_storage_stable()
@@ -124,9 +138,7 @@ class EquipmentBoxDisassemble(StorageHandler):
             yield
             if not MATERIAL_SCROLL.appear(main=self) or MATERIAL_SCROLL.at_top(main=self):
                 return
-            # Overlap enough to see both the icon and the name on a page boundary.
-            MATERIAL_SCROLL.prev_page(main=self, page=0.6)
-            self._wait_until_storage_stable()
+            self._previous_material_page()
 
     def _scan_boxes(self, tasks):
         stacks = {tier: [] for tier in tasks}
