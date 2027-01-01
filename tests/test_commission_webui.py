@@ -158,6 +158,20 @@ class TestCommissionPage(unittest.TestCase):
         self.assertIn("Gui.CommissionEfficiency.NoData", html)
         self.assertNotIn("Gui.CommissionEfficiency.NoScans", html)
 
+    def test_interval_labels_separate_mixed_backfilled_and_unmatched(self):
+        labels = json.loads(Path("module/config/i18n/zh-CN.json").read_bytes())["Gui"]["CommissionEfficiency"]
+        good = dict(interval_start="2026-10-12 14:44", interval_end="2026-10-12 15:29",
+                    map_names_seen=["event_demo/b3"], reference_oil=504, estimated_sorties=0,
+                    inferred_sorties=0, sortie_count=18, confirmed_new_count=4, invalid_reasons=[],
+                    mixed=True, valid=True, backfilled=1)
+        unknown = dict(good, valid=False, reference_oil=None, confirmed_new_count=0,
+                       invalid_reasons=["time_unmatched"])
+        with patch.object(commission, "t", lambda k, *args: labels[k.split(".")[-1]].format(*args)):
+            html = commission._details([good, unknown], {})
+        self.assertIn(labels["MixedFarming"], html)
+        self.assertIn(labels["Backfilled"].format(1), html)
+        self.assertIn("<td>—</td><td>—</td><td>" + labels["TimeUnmatched"] + "</td>", html)
+
     def test_report_distinguishes_direct_inferred_and_mean_costs(self):
         from datetime import datetime, timedelta
         board = ["COMMISSION SCAN", "SHOWING COMMISSION", "Daily commission", "[Running] 0/4"]
@@ -189,6 +203,7 @@ class TestCommissionPage(unittest.TestCase):
             self.assertIn("≈ 17.00", full)
             self.assertIn(labels["Entry"].format(10), html)
             self.assertIn(labels["EstimateCount"].format(1, 1, 1), html)
+            self.assertIn(labels["TimingCount"].format(0, 0), html)
             self.assertIn(labels["WithInference"], html)
             self.assertIn(labels["InferredCount"].format(1), html)
             self.assertIn(labels["Filled"].format(1), html)

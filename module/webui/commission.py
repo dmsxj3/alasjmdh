@@ -52,18 +52,21 @@ def _table(keys, rows):
 
 
 def _basis(row, averages):
-    if row["valid"]:
-        return _label("Measured")
     if row["reference_oil"] is not None:
-        parts = []
+        parts = [_label("Measured")] if row["valid"] else []
         if row["inferred_sorties"]:
             parts.append(_label("InferredCount", row["inferred_sorties"]))
         if row["estimated_sorties"]:
             parts.append(_label("Filled", row["estimated_sorties"]))
+        if row["mixed"]:
+            parts.append(_label("MixedFarming"))
+        if row["backfilled"]:
+            parts.append(_label("Backfilled", row["backfilled"]))
         return " · ".join(parts)
     reasons = row["invalid_reasons"]
     for reason, label in (
         ("opsi_combat", "OpsiCombat"),
+        ("time_unmatched", "TimeUnmatched"),
         ("map_changed_between_scans", "Mixed"), ("no_complete_sortie", "NoSortie"),
         ("commission_uncertain", "Uncertain"), ("baseline_uncertain", "Uncertain"),
         ("sortie_incomplete", "Interrupted"), ("incomplete_scan", "Interrupted"),
@@ -105,7 +108,7 @@ def _comparison(measured, reference):
                     "Inferred", "Estimated", "Median"], rows))
 
 
-def _details(intervals, averages):
+def _details(intervals, averages, interval_count=None):
     rows = []
     for row in reversed(intervals):
         start, end = row["interval_start"], row["interval_end"]
@@ -114,9 +117,10 @@ def _details(intervals, averages):
         if row["reference_oil"] is not None and row["estimated_sorties"]:
             oil = "≈ " + oil
         stages = ", ".join(_stage_label(name) for name in row["map_names_seen"])
-        rows.append([period, stages or "—", row["sortie_count"],
-                     row["confirmed_new_count"], oil, _basis(row, averages)])
-    return (f'<details><summary>{_label("Details")} · {len(rows)}</summary>' +
+        new = "—" if "time_unmatched" in row["invalid_reasons"] else row["confirmed_new_count"]
+        rows.append([period, stages or "—", row["sortie_count"], new, oil, _basis(row, averages)])
+    count = len(rows) if interval_count is None else interval_count
+    return (f'<details><summary>{_label("Details")} · {count}</summary>' +
             _table(["Interval", "Stage", "Runs", "New", "Oil", "Basis"], rows) + "</details>")
 
 
@@ -143,15 +147,16 @@ def _report(name, days, measured, reference, intervals):
     combined = _metric("Reference", reference["efficiency"], reference["new"], reference["oil"],
                        reference["intervals"], reference["runs"])
     counts = _label("EstimateCount", reference["measured"], reference["inferred"], reference["estimated"])
+    counts += " " + _label("TimingCount", reference["mixed_runs"], reference["backfilled"])
     observed = _label("Observed", measured["observed_new_total"], measured["observed_uncertain_total"],
-                      len(intervals), len(intervals) - reference["intervals"])
+                      measured["interval_count"], measured["interval_count"] - reference["intervals"])
     excluded = measured["invalid_reason_counts"].get("opsi_combat", 0)
     if excluded:
         observed += " " + _label("OpsiExcluded", excluded)
-    rules = [_label("FarmingScope"), _label("Formula"), _label("Method"), _label("OpsiRule")]
+    rules = [_label("FarmingScope"), _label("Formula"), _label("TimingRule"), _label("Method"), _label("OpsiRule")]
     return (meta + f'<div class="ce-rates">{actual}{inferred}{combined}</div><p>{counts}</p><p>{observed}</p>'
             + _comparison(measured, reference)
-            + _details(intervals, reference["averages"])
+            + _details(intervals, reference["averages"], measured["interval_count"])
             + f'<details><summary>{_label("Rules")}</summary>'
             + "".join(f"<p>{rule}</p>" for rule in rules) + "</details>")
 

@@ -11,8 +11,11 @@ import collections
 import json
 import re
 import sys
+from bisect import bisect_left, bisect_right
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from itertools import groupby
+from operator import itemgetter
 from pathlib import Path
 
 if not __package__:
@@ -21,13 +24,15 @@ if not __package__:
 from deploy.atomic import atomic_write
 from dev_tools.commission_log_analyzer import (
     ANOMALY_PATTERNS, BATTLE_RE, CandidateTracker, CommissionEntry, ScanSnapshot, _check_output_paths,
-    expand_input_paths, parse_log_file, write_jsonl,
+    expand_input_paths, parse_clock_seconds, parse_log_file, write_jsonl,
 )
+from dev_tools.commission_timing import BattleTimeline, milliseconds
 
 RUN = re.compile(r'^Campaign run:\s*(?:event="?([^",\s]+)"?,\s*)?name="?([^",\s]+)"?\s*$')
 LEGACY_EVENT = re.compile(r"Stage name (\S+) is from event (\S+)")
 RUN_COUNT = re.compile(r"Count(?: remain)?: \d+")
 FARMING_MAP = re.compile(r"1[2-6]-[1-4]|event_[^/]+/[abt][1-9]\d*", re.I)
+EXPIRE = re.compile(r"^\[EXPIRE [^]]+\]\s*(\d+:\d\d:\d\d)$")
 PRE_ENTRY_STOPS = {"Emotion control", "Delay current task to prevent emotion control in the future",
                    "<<< FINDING FLAGSHIP >>>", "<<< FINDING VANGUARD >>>"}
 OIL = re.compile(r'^\[OCR_OIL\s+[^]]+\]\s*(\d+|\d{1,3}(?:,\d{3})+)$')
@@ -236,6 +241,8 @@ class CampaignLog:
     invalid_cards: dict = field(default_factory=dict)
     opsi_after_scan: set = field(default_factory=set)
     other_starts: list = field(default_factory=list)
+    combats: dict = field(default_factory=dict)
+    expiry_reads: dict = field(default_factory=dict)
 
 
 def _read_log(path, compact):
@@ -257,8 +264,9 @@ def _read_log(path, compact):
             started = active.enter_line or active.battles or active.complete
             if started or not preparation_stopped or active.oil_reasons:
                 if compact and not (farming and FARMING_MAP.fullmatch(active.map_name or "")):
-                    # A non-farming sortie disqualifies the entire interval.
-                    data.other_starts.append(active.start_line)
+                    # Only the identity and completeness of competing runs matter.
+                    finished = bool(active.complete and active.enter_line and active.start_line in data.combats)
+                    data.other_starts.append([active.start_line, finished])
                 else:
                     active.measure()
                     data.sorties.append(active)
@@ -281,9 +289,12 @@ def _read_log(path, compact):
             follows_end = False
             event_stage = None
             return
-        elif in_opsi and board and body == "Combat end." and stamp:
-            # A visit to the shop or a task without combat does not mix drops.
-            data.opsi_after_scan.add(board)
+        elif body == "Combat end." and stamp:
+            if compact:
+                owner = active.start_line if active is not None else 0
+                data.combats.setdefault(owner, []).append(milliseconds(stamp))
+            if in_opsi and board:
+                data.opsi_after_scan.add(board)
         elif body.startswith("Stage name "):
             event_stage = LEGACY_EVENT.fullmatch(body)
 
@@ -309,7 +320,7 @@ def _read_log(path, compact):
             finish()
             event, name = run
             active = SortieRecord(str(path), line, stamp, normalize_map_name(name, event), event)
-            active.continued = follows_end
+            active.continued = bool(follows_end and (not compact or follows_end == active.map_name))
             follows_end = False
             previous_time = stamp
             return
@@ -320,13 +331,22 @@ def _read_log(path, compact):
             follows_end = False
             board, showing, urgent = line, False, False
             return
-        if board and stamp:
+        if board and stamp and showing is not None:
+            if compact and not showing and body.startswith("[EXPIRE "):
+                match = EXPIRE.fullmatch(body)
+                seconds = parse_clock_seconds(match[1]) if match else None
+                if seconds:
+                    reads = data.expiry_reads.setdefault(board, {})
+                    now = milliseconds(stamp)
+                    first = reads.setdefault(seconds, now)
+                    if first is not None and now - first > 4000:
+                        reads[seconds] = None
             if body == "SHOWING COMMISSION":
                 showing = True
             if showing and body == "Urgent commission":
                 urgent = True
             if body.startswith("[Running]") or body == "COMMISSION RUN":
-                showing = urgent = False
+                showing, urgent = None, False
             if urgent and body.startswith("[Commission]") and body.endswith("(Invalid)"):
                 data.invalid_cards.setdefault(board, []).append(line)
         # A traceback can span non-timestamped lines. Do not carry an
@@ -354,8 +374,8 @@ def _read_log(path, compact):
             data.ends.append(line)
             if active:
                 active.end_line, active.end_time = line, stamp
+                follows_end = active.map_name if compact else True
                 finish()
-                follows_end = True
             else:
                 data.orphan_ends.append(line)
             return
@@ -392,9 +412,9 @@ def _read_log(path, compact):
 
 # Only the dashboard uses the cache. CLI evidence still includes every battle and reading.
 # Bump the format when changing the extracted facts, not for display changes.
-_CACHE_VERSION = 4
+_CACHE_VERSION = 5
 _Run = collections.namedtuple("_Run", (
-    "start_line start_time end_time map_name complete duration_seconds anomaly_flags "
+    "start_line start_time end_line end_time map_name complete duration_seconds anomaly_flags "
     "oil_reasons oil_valid oil_used full_oil_used missing_final_oil continued "
     "enter_line entry_before oil_before last_oil"
 ))
@@ -406,26 +426,31 @@ def _signature(path):
 
 
 def _pack_log(snapshots, data):
-    # No raw log text, per-battle arrays, or candidates computed from other files.
+    # Cache local evidence only. Attribution depends on the selected files.
     boards = [
         [s.scan_index, s.scan_time, s.source_line, s.scan_complete,
-         [vars(e) for e in s.urgent_all if e.category_str == "urgent" and e.status == "pending"]]
+         [[e.name, e.suffix_hash, e.genre, e.status, e.duration, e.expire, e.repeat_count,
+           e.source_line, e.source_time, e.valid]
+          for e in s.urgent_all if e.category_str == "urgent" and e.status == "pending"],
+         list(data.expiry_reads.get(s.source_line, {}).items())]
         for s in snapshots
     ]
     runs = [[getattr(s, k) for k in _Run._fields] for s in data.sorties]
     return [boards, runs, data.ends, data.orphan_ends, data.anomalies,
-            list(data.invalid_cards.items()), sorted(data.opsi_after_scan), data.other_starts]
+            list(data.invalid_cards.items()), sorted(data.opsi_after_scan), data.other_starts,
+            list(data.combats.items())]
 
 
 def _unpack_log(path, facts):
-    boards, runs, ends, orphans, anomalies, invalid, opsi, other_starts = facts
+    boards, runs, ends, orphans, anomalies, invalid, opsi, other_starts, combats = facts
     snapshots = [
         ScanSnapshot(str(path), index, timestamp, line, scan_complete=complete,
-                     urgent_all=[CommissionEntry(**item) for item in entries])
-        for index, timestamp, line, complete, entries in boards
+                     urgent_all=[CommissionEntry(*item) for item in entries])
+        for index, timestamp, line, complete, entries, _ in boards
     ]
     return snapshots, CampaignLog([_Run(*r) for r in runs], ends, orphans, anomalies,
-                                  dict(invalid), set(opsi), other_starts)
+                                  dict(invalid), set(opsi), other_starts, dict(combats),
+                                  {b[2]: dict(b[-1]) for b in boards if b[-1]})
 
 
 def _cached_log(path):
@@ -479,14 +504,13 @@ def _inferred_costs(trips):
     return costs
 
 
-def _interval(a, b, data, aborted, farming_only=False):
+def _interval(a, b, data, aborted, selected=None, interrupted=False):
     def inside(line):
         return a.source_line < line < b.source_line
 
-    trips = [s for s in data.sorties if inside(s.start_line)]
-    if farming_only and (not trips or any(inside(line) for line in data.other_starts)):
-        return None
-    ends = [ln for ln in data.ends if inside(ln)]
+    trips = selected if selected is not None else [s for s in data.sorties if inside(s.start_line)]
+    ends = ([s.end_line for s in trips if s.end_line and inside(s.end_line)]
+            if selected is not None else [ln for ln in data.ends if inside(ln)])
     orphans = [ln for ln in data.orphan_ends if inside(ln)]
     anomalies = [x for x in data.anomalies if inside(x["line"])]
     maps = list(dict.fromkeys(s.map_name for s in trips if s.map_name))
@@ -503,7 +527,7 @@ def _interval(a, b, data, aborted, farming_only=False):
 
     if not complete:
         reasons.append("no_complete_sortie")
-    if len(trips) != complete:
+    if len(trips) != complete or interrupted:
         reasons.append("sortie_incomplete")
     if orphans:
         reasons.append("orphan_campaign_end")
@@ -565,13 +589,41 @@ def _interval(a, b, data, aborted, farming_only=False):
     )
 
 
-def _records(path, tracker, compact=False):
+def _farming_rows(a, b, data, aborted, owners, starts):
+    groups = collections.defaultdict(list)
+    trips = data.sorties[bisect_right(starts, a.source_line):bisect_left(starts, b.source_line)]
+    for s in trips:
+        groups[s.map_name].append(s)
+    if not groups:
+        return []
+    left = bisect_left(data.other_starts, [a.source_line + 1])
+    right = bisect_left(data.other_starts, [b.source_line])
+    others = data.other_starts[left:right]
+    mixed = bool(others) or len(groups) > 1
+    interrupted = mixed and (not all(ok for _, ok in others) or any(
+        not (s.complete and s.enter_line and s.start_line in data.combats)
+        for s in trips))
+    rows = []
+    for stage_runs in groups.values():
+        row = _interval(a, b, data, aborted, stage_runs, interrupted)
+        row["mixed"] = mixed
+        if a.source_line in data.opsi_after_scan:
+            row["opsi_combat"] = True
+        rows.append(row)
+        for s in stage_runs:
+            owners[s.start_line] = rows, row
+    return rows
+
+
+def _records(path, tracker, compact=False, timeline=None):
     if compact:
         snapshots, data = _cached_log(path)
+        starts = [s.start_line for s in data.sorties]
     else:
         snapshots, data = _read_log(path, compact=False)
     previous = None
     aborted = []
+    owners = {}
     for scan in snapshots:
         tracker.annotate(scan)
         row = (dict(record_type="commission_scan", scan_complete=scan.scan_complete,
@@ -585,13 +637,15 @@ def _records(path, tracker, compact=False):
         if not scan.scan_complete:
             aborted.append(scan.source_line)
             continue
-        if previous:
-            interval = _interval(previous, scan, data, aborted, farming_only=compact)
-            if interval is not None:
-                if compact and previous.source_line in data.opsi_after_scan:
-                    interval["opsi_combat"] = True
-                yield interval
+        if compact:
+            rows = _farming_rows(previous, scan, data, aborted, owners, starts) if previous else []
+            timeline.observe(scan, data.expiry_reads.get(scan.source_line, {}), rows)
+            yield from rows
+        elif previous:
+            yield _interval(previous, scan, data, aborted)
         previous, aborted = scan, []
+    if compact:
+        timeline.index(data.combats, owners, snapshots)
     for s in data.sorties:
         if compact:
             yield dict(record_type="sortie", source_file=str(path), start_line=s.start_line,
@@ -616,6 +670,14 @@ def _times(values):
                 p10=quantile(.1), p90=quantile(.9), maximum=values[-1])
 
 
+_window_key = itemgetter("source_file", "scan_start_line")
+
+
+def _interval_count(rows):
+    # Multiple farming maps can share one pair of scans.
+    return len({_window_key(r) for r in rows})
+
+
 def _totals(rows):
     oil = sum(r["oil_used_total"] for r in rows)
     entries = sum(r["entry_oil_total"] for r in rows)
@@ -623,11 +685,11 @@ def _totals(rows):
     full = [r for r in rows if r["full_oil_used_total"]]
     full_oil = sum(r["full_oil_used_total"] for r in full)
     full_n = sum(r["confirmed_new_count"] for r in full)
-    return dict(valid_interval_count=len(rows), confirmed_new_total=n, oil_used_total=oil,
+    return dict(valid_interval_count=_interval_count(rows), confirmed_new_total=n, oil_used_total=oil,
                 measured_sortie_count=sum(r["sortie_count"] for r in rows),
                 entry_oil_total=entries, combat_oil_used_total=oil-entries,
                 valid_interval_efficiency=10000*n/oil if oil else None,
-                full_interval_count=len(full), full_oil_used_total=full_oil,
+                full_interval_count=_interval_count(full), full_oil_used_total=full_oil,
                 full_confirmed_new_total=full_n,
                 full_efficiency=10000*full_n/full_oil if full_oil else None)
 
@@ -646,22 +708,44 @@ def analyze_files(paths, reset_between_files=False, stream=None, *, compact=Fals
     reasons = collections.Counter()
     times = collections.defaultdict(list)
     valid = []
+    pending = []
     tracker = CandidateTracker()
+    timeline = None
     profile = None
+
+    def add_interval(parts):
+        status = parts[0]["map_status"] if len(parts) == 1 else "map_changed"
+        flags = dict.fromkeys(reason for part in parts for reason in part["invalid_reasons"])
+        summary["interval_count"] += 1
+        summary[status + "_interval_count"] += 1
+        summary["interval_confirmed_total"] += sum(r["confirmed_new_count"] for r in parts)
+        summary["uncertain_total"] += parts[0]["uncertain_count"]
+        summary["oil_invalid_interval_count"] += "oil_denominator_unknown" in flags
+        summary["invalid_sortie_oil_interval_count"] += any(r["invalid_oil_lines"] for r in parts)
+        reasons.update(flags.keys())
+        valid.extend(r for r in parts if r["valid"])
+
     paths = sorted(map(Path, paths), key=lambda p: (p.name, str(p)))
     for index, path in enumerate(paths, 1):
         if progress:
             progress(index, len(paths))
         name = re.fullmatch(r"\d{4}-\d\d-\d\d_(.+)\.txt", path.name)
         account = name[1] if name else None
+        if compact:
+            account = (path.parent, account)
         if reset_between_files or account != profile:
             tracker.reset_baseline()
+            if compact:
+                if timeline is not None:
+                    timeline.resolve()
+                timeline = BattleTimeline()
         profile = account
         summary["file_count"] += 1
         interrupted = set()
-        for row in _records(path, tracker, compact=compact):
+        for row in _records(path, tracker, compact=compact, timeline=timeline):
             if stream is not None:
-                write_jsonl((row,), stream)
+                if not compact or row["record_type"] != "commission_interval":
+                    write_jsonl((row,), stream)
             elif not compact or row["record_type"] != "commission_scan":
                 records.append(row)
             if row["record_type"] == "commission_scan":
@@ -678,17 +762,19 @@ def analyze_files(paths, reset_between_files=False, stream=None, *, compact=Fals
                         and "time_reversed" not in row["oil_reasons"]):
                     times[row["map_name"] or "unknown"].append(row["duration_seconds"])
             else:
-                summary["interval_count"] += 1
-                summary[row["map_status"] + "_interval_count"] += 1
-                summary["interval_confirmed_total"] += row["confirmed_new_count"]
-                summary["uncertain_total"] += row["uncertain_count"]
-                summary["oil_invalid_interval_count"] += "oil_denominator_unknown" in row["invalid_reasons"]
-                summary["invalid_sortie_oil_interval_count"] += bool(row["invalid_oil_lines"])
-                reasons.update(row["invalid_reasons"])
                 if row["incomplete_scan_lines"]:
                     interrupted.update(row["sortie_start_lines"])
-                if row["valid"]:
-                    valid.append(row)
+                if compact:
+                    pending.append(row)
+                else:
+                    add_interval([row])
+    if compact:
+        if timeline is not None:
+            timeline.resolve()
+        for _, parts in groupby(pending, _window_key):
+            add_interval(list(parts))
+        if stream is not None:
+            write_jsonl(pending, stream)
     result = {key: summary[key] for key in (
         "file_count", "scan_count", "complete_scan_count", "observed_new_total", "observed_uncertain_total",
         "sortie_count", "oil_valid_sortie_count", "interval_count", "single_map_interval_count",
@@ -701,7 +787,7 @@ def analyze_files(paths, reset_between_files=False, stream=None, *, compact=Fals
         result["observed_uncertain_total"] = summary["uncertain_total"]
     result.update(_measured_totals(valid))
     result["unknown_map_interval_count"] = result.pop("unknown_interval_count")
-    result["invalid_interval_count"] = summary["interval_count"] - len(valid)
+    result["invalid_interval_count"] = result["interval_count"] - result["valid_interval_count"]
     result["invalid_reason_counts"] = dict(reasons)
     result["duration_seconds"] = {m: _times(ts) for m, ts in sorted(times.items())}
     return records, result
@@ -714,7 +800,7 @@ def _reference_totals(rows, field="reference_oil"):
     runs = sum(r["sortie_count"] for r in included)
     inferred = sum(r["inferred_sorties"] for r in included)
     estimated = sum(r["estimated_sorties"] for r in included)
-    return dict(intervals=len(included), runs=runs, measured=runs-inferred-estimated, inferred=inferred,
+    return dict(intervals=_interval_count(included), runs=runs, measured=runs-inferred-estimated, inferred=inferred,
                 estimated=estimated, oil=oil, new=new, efficiency=10000 * new / oil if oil else None)
 
 
@@ -770,14 +856,18 @@ def analyze_dashboard(paths, progress=None, *, exclude_opsi=True):
                                     inferred_oil=None, reference_oil=None, efficiency=None, full_efficiency=None)
         valid = [r for r in intervals if r["valid"]]
         measured = dict(measured, **_measured_totals(valid))
-        measured["invalid_interval_count"] = len(intervals) - len(valid)
-        measured["invalid_reason_counts"] = dict(measured["invalid_reason_counts"], opsi_combat=len(mixed))
+        measured["invalid_interval_count"] = measured["interval_count"] - measured["valid_interval_count"]
+        excluded = _interval_count(intervals[i] for i in mixed)
+        measured["invalid_reason_counts"] = dict(measured["invalid_reason_counts"], opsi_combat=excluded)
 
     by_map = collections.defaultdict(list)
     for row in intervals:
         if row["map_status"] == "single_map":
             by_map[row["map_name"]].append(row)
     reference = _reference_totals(intervals)
+    included = [r for r in intervals if r["reference_oil"] is not None]
+    reference["mixed_runs"] = sum(r["sortie_count"] for r in included if r["mixed"])
+    reference["backfilled"] = sum(r["backfilled"] for r in included)
     reference["by_map"] = {name: _reference_totals(rows) for name, rows in sorted(by_map.items())}
     reference["with_inference"] = _reference_totals(intervals, "inferred_oil")
     for name, rows in by_map.items():

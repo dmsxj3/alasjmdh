@@ -98,6 +98,7 @@ CommissionEfficiency:
   Observed:
   OpsiExcluded:
   EstimateCount:
+  TimingCount:
   NoScans:
   Maps:
   Stage:
@@ -109,6 +110,7 @@ CommissionEfficiency:
   Rules:
   FarmingScope:
   Formula:
+  TimingRule:
   Method:
   OpsiRule:
   Entry:
@@ -120,6 +122,9 @@ CommissionEfficiency:
   Basis:
   InferredCount:
   Filled:
+  MixedFarming:
+  Backfilled:
+  TimeUnmatched:
   NoSortie:
   OpsiCombat:
   Mixed:

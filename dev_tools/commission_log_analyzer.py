@@ -163,11 +163,7 @@ class CommissionEntry:
         return (parse_clock_seconds(self.expire) or 0) > 0
 
     def expire_at(self, scan_time: str | None) -> datetime | None:
-        scan_datetime = _parse_log_time(scan_time)
-        expire_seconds = parse_clock_seconds(self.expire)
-        if scan_datetime is None or expire_seconds is None or expire_seconds <= 0:
-            return None
-        return scan_datetime + timedelta(seconds=expire_seconds)
+        return _expiry_at(scan_time, self.expire)
 
     @property
     def equality_key(self) -> tuple[str, ...]:
@@ -399,7 +395,12 @@ def parse_log_file(path: Path, *, track_anomalies: bool = True, on_line=None, bo
 
     with path.open("r", encoding="utf-8", errors="replace") as stream:
         for line_number, raw_line in enumerate(stream, start=1):
-            timestamped = parse_timestamped_line(raw_line)
+            # The common ALAS INFO prefix has fixed columns. Keep the general
+            # parser for wrapped rows, other levels and older log formats.
+            if boards_only and raw_line[23:33] == " | INFO | " and raw_line.startswith("20"):
+                timestamped = raw_line[:23], raw_line[33:].strip()
+            else:
+                timestamped = parse_timestamped_line(raw_line)
             if on_line is not None:
                 on_line(line_number, raw_line, timestamped)
             if track_anomalies:
@@ -581,9 +582,20 @@ def _parse_log_time(value: str | None) -> datetime | None:
     if not value:
         return None
     try:
+        if len(value) == 23:
+            return datetime.fromisoformat(value)
         return datetime.strptime(value, "%Y-%m-%d %H:%M:%S.%f")
     except ValueError:
         return None
+
+
+@lru_cache(maxsize=2048)
+def _expiry_at(scan_time, expire):
+    """A board entry is compared, indexed and serialized using the same deadline."""
+    when = _parse_log_time(scan_time)
+    seconds = parse_clock_seconds(expire)
+    if when is not None and seconds and seconds > 0:
+        return when + timedelta(seconds=seconds)
 
 
 def _has_conflicting_tag(current: CommissionEntry, previous: CommissionEntry) -> bool:
@@ -763,6 +775,11 @@ class CandidateTracker:
         candidates: list[dict[str, object]] = []
         if self.previous_entries is not None:
             matched_previous: set[int] = set()
+            # A row can only match the same normalized title. Keep duplicate
+            # positions distinct and retain the original order for ties.
+            by_name = collections.defaultdict(list)
+            for i, previous in enumerate(self.previous_entries):
+                by_name[previous.normalized_name].append((i, previous))
             for entry in current_entries:
                 matches = [
                     (
@@ -774,7 +791,7 @@ class CandidateTracker:
                             self.previous_snapshot.scan_time if self.previous_snapshot else None,
                         ),
                     )
-                    for index, previous in enumerate(self.previous_entries)
+                    for index, previous in by_name.get(entry.normalized_name, ())
                     if index not in matched_previous
                 ]
                 matches = [(index, score) for index, score in matches if score is not None]
