@@ -59,6 +59,12 @@ class EquipmentBoxDisassemble(StorageHandler):
         if amount == min(stock, BOX_LIMIT) and amount > 1 and self.appear_then_click(AMOUNT_MAX, offset=(40, 50)):
             self.wait_until_stable(BOX_AMOUNT_OCR, skip_first_screenshot=False)
             actual = BOX_AMOUNT.ocr(self.device.image)
+            # The first MAX tap can land during the dialog animation, leaving the default of one.
+            if actual == 1 and BOX_REMAIN.ocr(self.device.image) == stock - 1 \
+                    and self.match_template_color(BOX_AMOUNT_CONFIRM, offset=(20, 20)) \
+                    and self.appear_then_click(AMOUNT_MAX, offset=(40, 50)):
+                self.wait_until_stable(BOX_AMOUNT_OCR, skip_first_screenshot=False)
+                actual = BOX_AMOUNT.ocr(self.device.image)
         else:
             actual = self._handle_use_box_amount(amount)
 

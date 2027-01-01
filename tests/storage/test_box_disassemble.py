@@ -295,6 +295,28 @@ class TestEquipmentBoxes(unittest.TestCase):
         self.assertFalse(self.opened)
         self.tool.device.click.assert_called_with(box.BOX_CANCEL)
 
+    def test_max_unchanged_can_recover_once(self):
+        self.configure(2, 'fixed', 100)
+        for missed in (1, 2):
+            with self.subTest(missed=missed):
+                self.tool.device.click.reset_mock()
+                taps = []
+
+                def click(button):
+                    if button == box.AMOUNT_MAX:
+                        taps.append(button)
+                        if len(taps) <= missed:
+                            return
+                    self.click(button)
+
+                self.tool.device.click.side_effect = click
+                self.run_tool([(2, 25999)])
+                self.assertEqual(len(taps), 2)
+                buttons = [c[0][0] for c in self.tool.device.click.call_args_list]
+                self.assertEqual(buttons.count(box.BOX_AMOUNT_CONFIRM), int(missed == 1))
+                self.assertEqual(buttons.count(box.BOX_CANCEL), int(missed == 2))
+                self.assertEqual(self.tool.opened[2], 100 if missed == 1 else 0)
+
     def test_wrong_preview_or_excess_selection_cancels(self):
         self.configure(2, 'fixed', 3)
         self.preview_error = -1
@@ -368,6 +390,20 @@ class TestEquipmentBoxes(unittest.TestCase):
 
 
 class TestBoxScreenshots(unittest.TestCase):
+    def test_max_unchanged_real_preview(self):
+        tool = object.__new__(box.EquipmentBoxDisassemble)
+        tool.device = Mock()
+        tool.interval_timer = {}
+        tool.device.image = load_image(SAMPLES / 'max-unchanged.png')
+        tool.wait_until_stable = Mock()
+        self.assertEqual(box.BOX_AMOUNT.ocr(tool.device.image), 1)
+        self.assertEqual(box.BOX_REMAIN.ocr(tool.device.image), 25998)
+        self.assertFalse(tool._set_box_amount(25999, 100))
+        self.assertEqual(tool.device.click.call_args_list, [call(box.AMOUNT_MAX)] * 2)
+        tool.device.click.reset_mock()
+        self.assertFalse(tool._set_box_amount(25100, 100))
+        tool.device.click.assert_called_once_with(box.AMOUNT_MAX)
+
     def test_short_scroll_thumb_cannot_jump_a_box_row(self):
         tool = object.__new__(box.EquipmentBoxDisassemble)
         tool.device = Mock()
