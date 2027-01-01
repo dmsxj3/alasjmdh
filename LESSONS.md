@@ -98,4 +98,4 @@
 ### 开箱拆解页的「确定」不代表已选装备
 - **现象**　国服单件紫装开箱后，连续点击「确定」仍停留在拆解选择页。
 - **根因**　该批精锐装备默认未选，选中后还会在材料预览前出现「精锐以上」提示。
-- **正确做法**　比较[未选](tests/storage/game_samples/t3-inspection.png)和[已选](tests/storage/game_samples/t3-selected.png)的「全部」菱形中心。仅勾空框，白色标记出现后提交，区分精锐提示与材料确认。
+- **正确做法**　比较[未选](tests/storage/game_samples/t3-inspection.png)和[已选](tests/storage/game_samples/t3-selected.png)的「全部」菱形中心。仅勾空框，白色标记出现后提交。国服精锐提示的确认文字从单件的 y=488 下移到[多行](tests/storage/game_samples/t3-100-confirm.png)的 y=533，须与[材料确认](tests/storage/game_samples/t3-100-salvage.png)的 y=554 分开识别，否则会耗掉下一步的点击间隔。

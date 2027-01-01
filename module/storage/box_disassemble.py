@@ -94,11 +94,11 @@ class EquipmentBoxDisassemble(StorageHandler):
                 self.device.click(EQUIP_CONFIRM)
                 selection_sent = True
                 continue
-            if selection_sent and not confirmed and self.match_template_color(
-                    SR_SSR_CONFIRM, offset=(20, 50), interval=5):
-                self.device.click(SR_SSR_CONFIRM)
+            # CN: elite warning at y=488 or 533 (multiple rows), materials at y=554.
+            if selection_sent and not confirmed and self.appear_then_click(
+                    SR_SSR_CONFIRM, offset=(10, 60), interval=5):
                 continue
-            if self.appear_then_click(EQUIP_CONFIRM_2, offset=(20, 20), interval=5):
+            if self.appear_then_click(EQUIP_CONFIRM_2, offset=(20, 10), interval=5):
                 self.interval_clear([GET_ITEMS_1, GET_ITEMS_2])
                 confirmed = True
                 continue

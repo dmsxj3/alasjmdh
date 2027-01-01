@@ -190,6 +190,11 @@ class TestEquipmentBoxes(unittest.TestCase):
         self.assertEqual(clicks, ['BOX_USE', 'BOX_AMOUNT_CONFIRM', 'EQUIP_CONFIRM',
                                   'SR_SSR_CONFIRM', 'EQUIP_CONFIRM_2'])
 
+    def test_multi_row_elite_popup_is_not_the_material_preview(self):
+        clicks = self.replay_result(['t3-selected', 't3-100-confirm', 't3-100-confirm', 't3-100-salvage'])
+        self.assertEqual(clicks, ['BOX_USE', 'BOX_AMOUNT_CONFIRM', 'EQUIP_CONFIRM',
+                                  'SR_SSR_CONFIRM', 'EQUIP_CONFIRM_2'])
+
     def test_normal_selection_skips_elite_warning(self):
         clicks = self.replay_result(['t2-selected', 't3-salvage'])
         self.assertEqual(clicks, ['BOX_USE', 'BOX_AMOUNT_CONFIRM', 'EQUIP_CONFIRM', 'EQUIP_CONFIRM_2'])
