@@ -74,6 +74,53 @@ Overview:
   Waiting:
   NoTask:
 
+CommissionEfficiency:
+  Title:
+  From:
+  To:
+  Analyze:
+  Latest:
+  Week:
+  All:
+  NoLogs:
+  BadRange:
+  ReadError:
+  Progress:
+  Files:
+  Measured:
+  Reference:
+  Unit:
+  Counts:
+  NoData:
+  Observed:
+  EstimateCount:
+  NoScans:
+  Maps:
+  Stage:
+  Mean:
+  Samples:
+  Estimated:
+  Median:
+  Rules:
+  Formula:
+  Method:
+  Entry:
+  Details:
+  Interval:
+  Runs:
+  New:
+  Oil:
+  Basis:
+  Filled:
+  NoSortie:
+  Mixed:
+  Uncertain:
+  Interrupted:
+  Anomaly:
+  MissingOil:
+  NoSamples:
+  UnknownStage:
+
 DeviceStatus:
   Refresh:
   Auto:

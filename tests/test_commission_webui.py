@@ -1,0 +1,87 @@
+"""Run from the repository root. The WebUI session uses only synthetic local logs."""
+import json
+import sys
+import threading
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.modules.setdefault("pytest", None)  # Disable the ALAS file logger.
+
+from pywebio import session
+from pywebio.session.threadbased import ThreadBasedSession
+
+with patch("module.webui.fake_pil_module.import_fake_pil_module"):
+    from module.webui import app, commission, lang
+
+
+class TestCommissionPage(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.log = self.root / "2027-01-01_test_1.txt"
+        self.log.write_text("", encoding="utf-8")
+
+    def test_only_selected_instance_and_exact_dates(self):
+        for filename in ("2027-01-01_test_10.txt", "2027-01-01_test_1_extra.txt",
+                         "2027-13-02_test_1.txt", "2027-01-01_gui.txt", "test_1.txt"):
+            (self.root / filename).touch()
+        self.assertEqual(commission._logs("test_1", self.root), {"2027-01-01": self.log})
+        self.assertEqual(commission._logs("test", self.root), {})
+
+    def test_tool_click_does_not_start_or_stop_a_task(self):
+        web = ThreadBasedSession(None, {})
+        web.register_thread(threading.current_thread())
+        self.addCleanup(web.close, nonblock=True)
+        gui = object.__new__(app.AlasGUI)
+        gui.alive, gui.scope = True, {}
+        gui.alas_name, gui.alas_mod = "test_1", "alas"
+        gui.ALAS_MENU = json.loads(Path("module/config/argument/menu.json").read_bytes())
+        gui.alas_overview = Mock()
+        gui.task_handler = SimpleNamespace(remove_pending_task=Mock())
+        gui.alas = Mock()
+        logs = commission._logs
+        with patch.object(session, "_active_session_cls", [ThreadBasedSession]), \
+                patch.object(app, "t", lambda key: key), patch.object(commission, "t", lambda key, *a: key), \
+                patch.object(commission, "_logs", side_effect=lambda name: logs(name, self.root)), \
+                patch.object(commission, "pin", {}), \
+                patch.object(commission, "analyze_dashboard", wraps=commission.analyze_dashboard) as analyze:
+            gui.alas_set_menu()
+            menu = web.get_task_commands()
+            tools = next(cmd["spec"]["data"]["contents"] for cmd in menu
+                         if cmd.get("spec", {}).get("data", {}).get("title") == "Menu.Tool.name")
+            button = next(b for b in tools if b["buttons"][0]["label"] == "Gui.CommissionEfficiency.Title")
+            web.callbacks[button["callback_id"]][0](0)
+            self.assertEqual(analyze.call_args[0][0], [self.log])
+            self.assertIn("Gui.CommissionEfficiency.NoScans", str(web.get_task_commands()))
+            refresh = list(web.callbacks.values())[-1][0]
+            gui.scope_clear()
+            gui.alas_name = "test_2"
+            refresh(1)
+            self.assertEqual(analyze.call_count, 1)
+            self.assertFalse(gui.alas.mock_calls)
+        self.assertEqual(self.log.read_bytes(), b"")
+
+    def test_all_languages_and_escaped_log_names(self):
+        keys = set()
+        for language in ("zh-CN", "zh-TW", "en-US", "ja-JP"):
+            gui = json.loads(Path(f"module/config/i18n/{language}.json").read_bytes())["Gui"]
+            labels = gui["CommissionEfficiency"]
+            keys = keys or set(labels)
+            self.assertEqual(set(labels), keys)
+            for text in labels.values():
+                self.assertTrue(text and not text.startswith("Gui."))
+                text.format(1, 2, 3, 4)
+            with patch.object(commission, "t", lambda key, *a: labels[key.split(".")[-1]].format(*a)):
+                html = commission._table(["Stage"], [["<test>"]])
+                self.assertIn("&lt;test&gt;", html)
+                self.assertNotIn("<test>", html)
+
+
+if __name__ == "__main__":
+    unittest.main()

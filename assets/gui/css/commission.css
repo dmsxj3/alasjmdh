@@ -1,0 +1,135 @@
+#pywebio-scope-commission_efficiency {
+    --rule: rgba(128, 130, 148, .28);
+    --tint: rgba(115, 109, 193, .09);
+    max-width: 62rem;
+    margin: .55rem auto;
+    padding: 0 .5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+#pywebio-scope-commission_filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(9rem, 1fr)) auto;
+    gap: .8rem;
+    align-items: end;
+}
+
+#pywebio-scope-commission_filters label {
+    font-size: .85rem;
+    opacity: .8;
+}
+
+#pywebio-scope-commission_filters button {
+    margin: 0;
+}
+
+#pywebio-scope-commission_efficiency .ce-meta {
+    margin: 1.3rem 0 .65rem;
+    font-size: .9rem;
+}
+
+#pywebio-scope-commission_efficiency .ce-rates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border: 1px solid var(--rule);
+}
+
+#pywebio-scope-commission_efficiency section {
+    padding: .9rem 1.1rem;
+    font-size: .88rem;
+}
+
+#pywebio-scope-commission_efficiency section + section {
+    border-left: 1px solid var(--rule);
+    background: var(--tint);
+}
+
+#pywebio-scope-commission_efficiency header {
+    font-size: 1rem;
+    font-weight: 600;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+}
+
+#pywebio-scope-commission_efficiency strong {
+    display: inline-block;
+    font-size: 2rem;
+    font-weight: 600;
+    margin-right: .2rem;
+}
+
+#pywebio-scope-commission_efficiency p {
+    margin: .7rem 0;
+    font-size: .88rem;
+    opacity: .82;
+}
+
+#pywebio-scope-commission_efficiency h3 {
+    margin: 1.4rem 0 .6rem;
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+
+#pywebio-scope-commission_efficiency .ce-scroll {
+    overflow: auto;
+    max-height: 23rem;
+    margin-bottom: 1rem;
+}
+
+#pywebio-scope-commission_efficiency table {
+    display: table;
+    width: 100%;
+    margin: 0;
+    font-size: .89rem;
+    white-space: nowrap;
+}
+
+#pywebio-scope-commission_efficiency th,
+#pywebio-scope-commission_efficiency td {
+    text-align: right;
+    padding: .55rem .75rem;
+    border-bottom: 1px solid var(--rule);
+}
+
+#pywebio-scope-commission_efficiency th:first-child,
+#pywebio-scope-commission_efficiency td:first-child {
+    text-align: left;
+}
+
+#pywebio-scope-commission_efficiency th,
+#pywebio-scope-commission_efficiency tbody tr:hover {
+    background: var(--tint);
+}
+
+#pywebio-scope-commission_efficiency summary {
+    padding: .55rem 0;
+    font-size: .95rem;
+}
+
+@media (max-width: 960px) {
+    #pywebio-scope-commission_filters {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    #pywebio-scope-commission_filters > :last-child {
+        grid-column: 1 / -1;
+    }
+    #pywebio-scope-commission_filters button {
+        padding: .4rem .6rem;
+        font-size: .88rem;
+    }
+    #pywebio-scope-commission_efficiency section {
+        padding: .7rem;
+    }
+}
+
+@media (max-width: 720px) {
+    #pywebio-scope-commission_efficiency .ce-rates {
+        grid-template-columns: 1fr;
+    }
+    #pywebio-scope-commission_efficiency section + section {
+        border-left: 0;
+        border-top: 1px solid var(--rule);
+    }
+}

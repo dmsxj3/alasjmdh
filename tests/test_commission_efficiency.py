@@ -1,0 +1,388 @@
+"""Offline tests. All input logs are temporary and synthetic."""
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+import unittest
+from contextlib import redirect_stderr
+from datetime import datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from dev_tools.commission_efficiency import analyze_dashboard, analyze_files, main, parse_sorties
+
+
+RUN = 'Campaign run: event="campaign_main", name=campaign_2_4'
+END = "<<< CAMPAIGN END >>>"
+START = "[BattleUI] PAUSE"
+DONE = "Combat end."
+ENTER = "<<< ENTER MAP >>>"
+
+
+def oil(value):
+    return f"[OCR_OIL 0.010s] {value}"
+
+
+def card(name="A8", expire="2:00:00", genre="urgent_book", status="pending"):
+    suffix = f", Expire: {expire}" if expire is not None else ""
+    return (f"[Commission] {name} (Genre: {genre}, Status: {status}, "
+            f"Duration: 2:00:00{suffix})")
+
+
+def scan(*cards):
+    lines = ["COMMISSION SCAN", "SCAN DAILY", "SCAN URGENT", "SHOWING COMMISSION",
+             "Daily commission"]
+    if cards:
+        lines += ["Urgent commission", *cards]
+    return lines + ["[Running] 0/4"]
+
+
+def sortie(before=100, after=93, run=RUN):
+    return [run, "BATTLE_0", oil(before), START, DONE, oil(after), END]
+
+
+class TestEfficiency(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.path = self.folder / "2026-12-30_71测试.txt"
+
+    def write(self, lines, path=None, start=datetime(2026, 12, 30, 10)):
+        with (path or self.path).open("w", encoding="utf8") as f:
+            for index, body in enumerate(lines):
+                stamp = (start + timedelta(seconds=index)).isoformat(" ", timespec="milliseconds")
+                f.write(f"{stamp} | INFO | {body}\n")
+
+    def analyze(self, lines):
+        self.write(lines)
+        self.records, self.stats = analyze_files([self.path])
+        self.trips = [r for r in self.records if r["record_type"] == "sortie"]
+        self.scans = [r for r in self.records if r["record_type"] == "commission_scan"]
+        return [r for r in self.records if r["record_type"] == "commission_interval"]
+
+    def interval(self, lines, start=None, end=None):
+        rows = self.analyze((start or scan()) + lines + (end or scan(card())))
+        self.assertEqual(len(rows), 1)
+        return rows[0]
+
+    def test_single_map_and_real_delta(self):
+        r = self.interval(sortie(121, 104))
+        self.assertTrue(r["valid"])
+        self.assertEqual((r["map_name"], r["map_status"]), ("2-4", "single_map"))
+        self.assertEqual((r["oil_used_total"], r["confirmed_new_count"]), (17, 1))
+        self.assertAlmostEqual(r["efficiency"], 10000 / 17)
+        self.assertEqual(self.trips[0]["duration_seconds"], 6)
+        self.assertEqual(self.trips[0]["oil_before_rule"], "after_first_header")
+
+    def test_two_or_three_maps_including_incomplete_run(self):
+        for extra in ([], [RUN.replace("2_4", "16_3")]):
+            r = self.interval(sortie() + sortie(run=RUN.replace("2_4", "12_1")) + extra)
+            self.assertFalse(r["valid"])
+            self.assertEqual(r["map_status"], "map_changed")
+            self.assertEqual(len(r["map_names_seen"]), 2 + len(extra))
+            self.assertIn("map_changed_between_scans", r["invalid_reasons"])
+            self.assertEqual(r["campaign_end_count"], 2)
+            self.assertEqual(r["campaign_run_count"], 2 + len(extra))
+            self.assertIsNone(r["efficiency"])
+            self.assertEqual(self.stats["oil_used_total"], 0)
+
+    def test_same_stage_different_events(self):
+        r = self.interval(sortie(run='Campaign run: event="event_a", name=t5')
+                          + sortie(run='Campaign run: event="war_archives_b", name=t5'))
+        self.assertEqual(r["map_status"], "map_changed")
+
+    def test_missing_run_never_uses_stale_context(self):
+        rows = self.analyze(sortie() + scan() + ["CAMPAIGN_16_3"] + sortie()[1:] + scan())
+        self.assertEqual(rows[0]["map_status"], "unknown")
+        self.assertEqual(rows[0]["campaign_run_count"], 0)
+        self.assertEqual(rows[0]["campaign_end_count"], 1)
+        self.assertIn("interval_unknown_map", rows[0]["invalid_reasons"])
+
+    def test_no_sortie(self):
+        r = self.interval([oil(123)])
+        self.assertEqual(r["map_status"], "unknown")
+        self.assertIn("no_complete_sortie", r["invalid_reasons"])
+        self.assertIsNone(r["oil_used_total"])
+        self.assertIsNone(self.stats["valid_interval_efficiency"])
+
+    def test_external_oil_between_sorties(self):
+        r = self.interval(sortie(100, 93) + ["Mail", oil(253), "Reward receive"] + sortie(253, 242))
+        self.assertTrue(r["valid"])
+        self.assertEqual(r["oil_used_total"], 18)
+        self.assertEqual(r["sortie_count"], 2)
+        self.assertEqual(self.stats["oil_used_total"], 18)
+
+    def test_increase_inside_sortie_including_transient(self):
+        for lines in [sortie(100, 101), [RUN, "BATTLE_0", oil(100), oil(110), START, DONE, oil(95), END],
+                      [RUN, "BATTLE_0", oil(100), START, DONE, oil(95), oil(97), oil(90), END]]:
+            r = self.interval(lines)
+            self.assertIn("oil_external_change_suspected", self.trips[0]["oil_reasons"])
+            self.assertIn("oil_denominator_unknown", r["invalid_reasons"])
+            self.assertFalse(r["valid"])
+
+    def test_missing_before_limit_is_not_balance(self):
+        r = self.interval([RUN, "BATTLE_0", "[OCR_OIL_LIMIT 0.01s] 123", START, DONE, oil(91), END])
+        self.assertIsNone(self.trips[0]["oil_before"])
+        self.assertEqual(self.trips[0]["oil_after"], 91)
+        self.assertFalse(r["valid"])
+
+    def test_missing_after_no_borrowing(self):
+        r = self.interval([RUN, "BATTLE_0", oil(100), START, DONE, END, oil(97)] + sortie(97, 92))
+        self.assertIsNone(self.trips[0]["oil_after"])
+        self.assertIn("oil_denominator_unknown", r["invalid_reasons"])
+        self.assertEqual(self.trips[1]["oil_used"], 5)
+        self.assertIsNone(r["oil_used_total"])
+
+    def test_pre_header_and_latest_after(self):
+        r = self.interval([RUN, oil(101), "BATTLE_0", START, DONE, oil(96), oil(92), END, oil(1001)])
+        self.assertEqual(r["oil_used_total"], 9)
+        self.assertEqual(self.trips[0]["oil_before_rule"], "before_first_header")
+        self.assertEqual(self.trips[0]["oil_after"], 92)
+
+    def test_trailing_title_is_not_a_fight(self):
+        lines = [RUN, oil(110), ENTER, "BATTLE_0", oil(100), START, DONE, "BATTLE_1",
+                 oil(97), START, DONE, "BATTLE_2", "Auto search moving", oil(92), END]
+        r = self.interval(lines)
+        s = self.trips[0]
+        self.assertTrue(r["valid"])
+        self.assertEqual((s["battle_headers"], s["combat_end_count"]), (3, 2))
+        self.assertEqual([b["oil_used"] for b in s["battles"][:2]], [3, 5])
+        self.assertEqual((s["oil_before"], s["oil_after"], s["oil_used"]), (100, 92, 8))
+        self.assertEqual(s["entry_oil_used"], 10)
+        self.assertEqual(r["full_oil_used_total"], 18)
+
+    def test_last_fight_did_start(self):
+        r = self.interval(sortie()[:-1] + ["BATTLE_1", oil(93), START, END])
+        self.assertFalse(r["valid"])
+        self.assertIn("battle_boundary_unclear", self.trips[0]["oil_reasons"])
+        self.assertIsNone(self.trips[0]["oil_after"])
+
+    def test_no_fake_final_when_only_a_new_header(self):
+        r = self.interval(sortie()[:-2] + ["BATTLE_1", END])
+        self.assertFalse(r["valid"])
+        self.assertIsNone(self.trips[0]["oil_after"])
+
+    def test_zero_used_or_bad_ocr(self):
+        for lines in [sortie(99, 99), sortie(99, 0), sortie("bad", 79), sortie(99, "9x"),
+                      [RUN, "BATTLE_0", oil(100), DONE, "BATTLE_1", START, DONE, oil(98), END]]:
+            r = self.interval(lines)
+            self.assertEqual(self.trips[0]["oil_status"], "invalid")
+            self.assertFalse(r["valid"])
+
+    def test_complete_zero_is_valid(self):
+        r = self.interval(sortie(), end=scan())
+        self.assertTrue(r["valid"])
+        self.assertEqual(r["efficiency"], 0)
+        self.assertEqual(self.stats["oil_used_total"], 7)
+
+    def test_uncertain_zero_and_nonzero_both_separate(self):
+        for extra in ([], [card("B", "5:00:00", "urgent_ship")]):
+            r = self.interval(sortie(), start=scan(card("A")),
+                              end=scan(card("B", "1:59:46"), *extra))
+            self.assertEqual(r["confirmed_new_count"], len(extra))
+            self.assertEqual(r["uncertain_count"], 1)
+            self.assertFalse(r["valid"])
+            self.assertIsNone(r["efficiency"])
+            self.assertEqual(self.stats["confirmed_new_total"], 0)
+
+    def test_unknown_expiry_and_invalid_card(self):
+        for item in (card(expire=None), card(expire="0:00:00"), "[Commission] ? (Invalid)"):
+            r = self.interval(sortie(), end=scan(item))
+            self.assertEqual(r["uncertain_count"], 1)
+            self.assertFalse(r["valid"])
+
+    def test_first_complete_is_baseline_even_after_aborted_scan(self):
+        self.assertEqual(self.analyze(["COMMISSION SCAN"] + sortie() + scan(card())), [])
+        self.assertFalse(self.scans[0]["scan_complete"])
+        self.assertEqual(self.scans[1]["new_urgent_candidates"], [])
+
+    def test_incomplete_scan_does_not_split_interval(self):
+        r = self.interval(sortie() + ["COMMISSION SCAN", "SCAN DAILY"] + sortie(92, 87),
+                          start=scan(card()), end=scan(card(expire="1:59:36")))
+        self.assertEqual(r["sortie_count"], 2)
+        self.assertEqual((r["confirmed_new_count"], r["uncertain_count"]), (0, 0))
+        self.assertIn("incomplete_scan", r["invalid_reasons"])
+
+    def test_a8_reappears_and_same_deadline_is_not_uncertain(self):
+        for expiry,count in [("1:59:30", 0), ("4:00:00", 1)]:
+            rows = self.analyze(scan(card()) + sortie() + scan() + sortie(93, 83) + scan(card(expire=expiry)))
+            self.assertEqual(rows[-1]["uncertain_count"], 0)
+            self.assertEqual(rows[-1]["confirmed_new_count"], count)
+            self.assertAlmostEqual(self.stats["valid_interval_efficiency"], count*10000/17)
+
+    def test_filtered_and_popup(self):
+        items = [card(genre=g) for g in ("night_oil", "daily_event", "daily_resource", "extra_cube")]
+        items.extend(card(status=s, expire=None) for s in ("running", "finished"))
+        r = self.interval(sortie() + ["Get urgent commission"] * 4, end=scan(*items))
+        self.assertEqual((r["confirmed_new_count"], r["uncertain_count"]), (0, 0))
+        self.assertTrue(r["valid"])
+
+    def test_partial_and_orphan_must_not_disappear(self):
+        for missing in ([RUN, "BATTLE_0", oil(100)], [END], ["Campaign run: event=bad", END]):
+            r = self.interval(sortie() + missing)
+            self.assertFalse(r["valid"])
+            self.assertIn("oil_denominator_unknown", r["invalid_reasons"])
+
+    def test_sortie_anomaly_does_not_migrate(self):
+        lines = sortie()[:-1] + ["GameStuckError: Wait too long", END] + sortie()
+        r = self.interval(lines)
+        self.assertIn("game_stuck", self.trips[0]["anomaly_flags"])
+        self.assertFalse(self.trips[1]["anomaly_flags"])
+        self.assertFalse(r["valid"])
+
+    def test_clock_reversal(self):
+        self.interval(sortie())
+        self.path.write_text(self.path.read_text(encoding="utf8").replace(
+            "10:00:09.000", "09:59:59.000"), encoding="utf8")
+        self.assertFalse(parse_sorties(self.path)[0].oil_valid)
+
+    def test_cross_file_reset(self):
+        self.write(scan(card()))
+        second = self.folder / "2026-12-31_71测试.txt"
+        self.write(scan(card("B", "7:00:00")), second, datetime(2026, 12, 31))
+        for reset,count in ((False,1),(True,0)):
+            records, summary = analyze_files([self.path, second], reset)
+            self.assertEqual(summary["interval_count"], 0)
+            self.assertEqual(summary["observed_new_total"], count)
+
+    def test_auto_search_settlement_after_six_actual_battles(self):
+        # Same event sequence as 2026-12-28_71测试 lines 11750-11932.
+        stages = [RUN, ENTER]
+        for i, v in enumerate([16928, 16925, 16922, 16919, 16914, 16913]):
+            stages += [f"BATTLE_{i}", "Auto search moving", oil(v), START,
+                       "Auto Search combat execute", DONE]
+        stages.extend(["BATTLE_6", "Auto search moving", oil(16910), END])
+        r = self.interval(stages)
+        self.assertEqual((r["oil_used_total"], r["full_oil_used_total"]), (18, None))
+        s = self.trips[0]
+        self.assertEqual((s["battle_headers"], s["combat_end_count"]), (7, 6))
+        self.assertTrue(s["settlement_header"])
+
+    def test_nonzero_uncertainty_at_baseline(self):
+        r = self.interval(sortie(), start=scan(card("A", expire=None)), end=scan(card("B")))
+        self.assertEqual(r["confirmed_new_count"], 1)
+        self.assertEqual(r["baseline_uncertain_count"], 1)
+        self.assertIn("baseline_uncertain", r["invalid_reasons"])
+        self.assertIsNone(r["efficiency"])
+
+    def test_missing_entry_is_not_assumed_to_be_ten(self):
+        rows = self.analyze(scan() + [RUN, oil(115), ENTER] + sortie()[1:] + scan()
+                            + [RUN, ENTER] + sortie(82, 70)[1:] + scan())
+        self.assertEqual([s["oil_used"] for s in self.trips], [7, 12])
+        self.assertEqual([s["full_oil_used"] for s in self.trips], [22, None])
+        self.assertEqual(self.stats["oil_used_total"], 19)
+        self.assertEqual(self.stats["full_oil_used_total"], 22)
+        self.assertEqual(rows[1]["full_efficiency"], None)
+
+    def test_anomalies_stay_in_their_interval(self):
+        for problem in ("ConnectionError: device offline", "Account logged out", "Page timeout",
+                        "Task call: Restart", "App stop: game"):
+            first, second = self.analyze(scan() + sortie() + [problem] + scan() + sortie() + scan())
+            self.assertFalse(first["valid"])
+            self.assertIn("interval_anomaly", first["invalid_reasons"])
+            self.assertTrue(second["valid"])
+
+    def test_explicit_external_action_inside_sortie(self):
+        r = self.interval(sortie()[:-2] + ["<<< REWARD RECEIVE >>>", oil(93), END])
+        self.assertFalse(r["valid"])
+        self.assertIn("oil_external_change_suspected", self.trips[0]["oil_reasons"])
+
+    def test_no_sortie_leak_across_scan(self):
+        r = self.interval([RUN, "BATTLE_0", oil(122), START])
+        self.assertFalse(r["valid"])
+        self.assertEqual(len(self.trips), 1)
+        self.assertFalse(self.trips[0]["complete"])
+        self.assertEqual(r["map_status"], "unknown")
+
+    def test_2_4_and_12_to_16_normalize(self):
+        names = ["2-4"] + [f"{i}-{j}" for i in range(12, 17) for j in range(1, 5)]
+        for name in names:
+            r = self.interval(sortie(run=RUN.replace("2_4", name.replace("-", "_"))))
+            self.assertEqual(r["map_name"], name)
+            self.assertTrue(r["valid"])
+
+    def test_cli_paths_and_output(self):
+        self.interval(sortie())
+        raw = self.path.read_bytes()
+        target, summary = self.folder / "full.jsonl", self.folder / "stats.json"
+        alias = self.folder / "alias.txt"
+        os.link(self.path, alias)
+        for out, dest in [(self.path, summary), (target,self.path), (target,target), (alias,summary)]:
+            with redirect_stderr(io.StringIO()):
+                self.assertEqual(main([str(self.path),"--output",str(out),"--summary",str(dest)]),2)
+            self.assertFalse(target.exists())
+            self.assertEqual(self.path.read_bytes(), raw)
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(main([str(self.path),"--output",str(target),"--summary",str(summary)]),0)
+        self.assertEqual(json.loads(summary.read_text(encoding="utf8"))["valid_interval_count"], 1)
+        self.assertEqual(len(target.read_text(encoding="utf8").splitlines()),4)
+
+    def test_dashboard_estimates_only_the_missing_sortie(self):
+        # Actual logs sometimes return to the map menu without a final Combat end/OCR.
+        missing = [RUN, "BATTLE_0", oil(90), START, END]
+        self.write(scan() + sortie(103, 93) + scan(card()) +
+                   sortie(93, 73) + missing + scan(card("B", "8:00:00")))
+        measured, reference, rows = analyze_dashboard([self.path])
+        self.assertEqual(measured, analyze_files([self.path])[1])
+        self.assertEqual((measured["confirmed_new_total"], measured["oil_used_total"]), (1, 10))
+        self.assertEqual(reference["averages"], {"2-4": 15})
+        self.assertEqual(reference["sample_counts"], {"2-4": 2})
+        self.assertEqual([r["reference_oil"] for r in rows], [10, 35])
+        self.assertEqual((reference["intervals"], reference["estimated"]), (2, 1))
+        self.assertAlmostEqual(reference["efficiency"], 20000 / 45)
+        self.assertIsNone(rows[1]["efficiency"])
+
+    def test_dashboard_matches_only_the_same_map_across_logs(self):
+        other = self.folder / "2026-12-31_71测试.txt"
+        self.write(scan() + sortie(100, 93) + scan())
+        different = RUN.replace("2_4", "12_1")
+        self.write(scan() + sortie(80, 60, different) + scan() +
+                   [RUN, "BATTLE_0", oil(50), START, DONE, END] + scan(card()), other)
+        alone, ref, rows = analyze_dashboard([other])
+        self.assertIsNone(rows[-1]["reference_oil"])
+        self.assertIsNone(ref["by_map"]["2-4"]["efficiency"])
+        self.assertEqual(ref["efficiency"], 0)
+        measured, ref, rows = analyze_dashboard([other, self.path])
+        self.assertEqual(measured, analyze_files([self.path, other])[1])
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(ref["averages"], {"2-4": 7, "12-1": 20})
+        self.assertEqual(ref["by_map"]["2-4"]["oil"], 14)
+        self.assertAlmostEqual(ref["efficiency"], 10000 / 34)
+
+    def test_dashboard_does_not_estimate_unreliable_intervals(self):
+        missing = [RUN, "BATTLE_0", oil(90), START, END]
+        for trips, board in [
+            (missing[:-1], scan(card())),
+            (missing + sortie(run=RUN.replace("2_4", "12_1")), scan(card())),
+            (missing, scan(card(expire=None))),
+            (missing + ["GameStuckError"], scan(card())),
+            (sortie(90, 100), scan(card())),
+            ([RUN, "BATTLE_0", START, END], scan(card())),
+            ([RUN, "BATTLE_0", oil(90), START, "BATTLE_1", oil(88), START, END], scan(card())),
+        ]:
+            with self.subTest(trips=trips, board=board):
+                self.write(scan() + sortie() + scan() + trips + board)
+                measured, ref, rows = analyze_dashboard([self.path])
+                self.assertIsNone(rows[-1]["reference_oil"])
+                self.assertEqual(ref["estimated"], 0)
+                self.assertEqual(ref["oil"], measured["oil_used_total"])
+
+    def test_dashboard_empty_and_zero_are_distinct(self):
+        self.write(scan())
+        measured, ref, rows = analyze_dashboard([self.path])
+        self.assertFalse(rows)
+        self.assertIsNone(ref["efficiency"])
+        self.write(scan() + sortie() + scan())
+        measured, ref, rows = analyze_dashboard([self.path])
+        self.assertEqual(measured["valid_interval_efficiency"], 0)
+        self.assertEqual(ref["efficiency"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

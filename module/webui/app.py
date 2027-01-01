@@ -294,6 +294,10 @@ class AlasGUI(Frame):
                     ).style(f"--menu-{task}--")
                     for task in task_data.get("tasks", [])
                 ]
+                if menu == "Tool" and self.alas_mod == "alas":
+                    task_btn_list.append(put_button(
+                        t("Gui.CommissionEfficiency.Title"), onclick=self.commission_efficiency, color="menu"
+                    ).style("--menu-CommissionEfficiency--"))
                 put_collapse(title=t(f"Menu.{menu}.name"), content=task_btn_list)
             else:
                 title = t(f"Menu.{menu}.name")
@@ -909,6 +913,14 @@ class AlasGUI(Frame):
                 self._update_dashboard(num=4, groups_to_display=['Oil', 'Coin', 'Gem', 'Pt'])
             elif self._log.display_dashboard:
                 self._update_dashboard()
+
+    @use_scope("content", clear=True)
+    def commission_efficiency(self) -> None:
+        from module.webui.commission import show_commission_efficiency
+
+        self.init_menu(name="CommissionEfficiency")
+        self.set_title(t("Gui.CommissionEfficiency.Title"))
+        show_commission_efficiency(self)
 
     @use_scope("content", clear=True)
     def alas_daemon_overview(self, task: str) -> None:
