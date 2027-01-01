@@ -157,6 +157,7 @@ NO_CHANGE_TASKS = [
     'opsi_daemon',
     'event_shop',
     'event_story',
+    'equipment_box_disassemble',
     'island_production',
     'island_order',
     'island_transport',

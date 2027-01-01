@@ -1,0 +1,361 @@
+"""Offline replay with the real ALAS button templates and a simulated material inventory."""
+import json
+import sys
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, call, patch
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'campaign'))
+from _offline_env import prepare_standalone
+
+prepare_standalone()
+from alas import AzurLaneAutoScript
+from module.base.utils import load_image
+from module.config.config import AzurLaneConfig, Function
+from module.config.config_generated import GeneratedConfig
+from module.shop.assets import AMOUNT_MINUS, AMOUNT_PLUS
+from module.storage import box_disassemble as box
+from module.storage.assets import MATERIAL_CHECK, MATERIAL_STABLE_CHECK
+from module.submodule.utils import get_available_func
+
+TASK = 'EquipmentBoxDisassemble'
+
+
+def read(path):
+    return json.loads(Path(path).read_bytes())
+
+
+class TestEquipmentBoxes(unittest.TestCase):
+    def setUp(self):
+        self.tool = object.__new__(box.EquipmentBoxDisassemble)
+        self.tool.config = GeneratedConfig()
+        self.tool.interval_timer = {}
+        self.tool.ui_goto_storage = Mock()
+        self.tool._wait_until_storage_stable = Mock()
+        self.tool.wait_until_stable = Mock()
+        self.tool.device = Mock()
+        self.tool.device.click.side_effect = self.click
+        self.tool.device.multi_click.side_effect = self.multi_click
+        self.tool.device.screenshot.side_effect = self.screenshot
+        self.pages = [[]]
+        self.index = 0
+        self.opened = []
+        self.blank = self.full = self.single = False
+        self.preview_error = 0
+        self.moves = 0
+        self.scroll = self.replace(box, 'MATERIAL_SCROLL')
+        self.scroll.appear.side_effect = lambda main: len(self.pages) > 1
+        self.scroll.at_top.side_effect = lambda main: self.index == 0
+        self.scroll.prev_page.side_effect = lambda main: self.show_page(self.index - 1)
+        self.scroll.set_bottom.side_effect = lambda main: self.show_page(len(self.pages) - 1)
+        self.replace(box.Digit, 'ocr', autospec=True, side_effect=self.ocr)
+        self.log = self.replace(box, 'logger')
+
+    def replace(self, obj, name, **kwargs):
+        p = patch.object(obj, name, **kwargs)
+        self.addCleanup(p.stop)
+        return p.start()
+
+    def configure(self, tier, mode='all', amount=100, keep=100):
+        for key, value in [('Mode', mode), ('Amount', amount), ('Keep', keep)]:
+            setattr(self.tool.config, f'EquipmentBoxT{tier}_{key}', value)
+
+    def show(self, *buttons):
+        self.image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for b in buttons:
+            x, y, right, bottom = b.area
+            self.image[y:bottom, x:right] = load_image(b.file, b.area)
+        self.tool.device.image = self.image
+
+    def icon(self, tier, x, y):
+        template = self.tool._storage_box_template(tier).image
+        h, w = template.shape
+        self.image[y:y + h, x:x + w] = template[:, :, None]
+
+    def show_page(self, index):
+        self.index = index
+        self.show(MATERIAL_CHECK)
+        for i, (tier, _) in enumerate(self.pages[index]):
+            self.icon(tier, 177 + 159 * i, 153)
+
+    def screenshot(self):
+        self.moves += 1
+        if self.moves > 120:
+            self.fail(f'Unexpected screen loop: {self.tool.device.click.call_args_list[-4:]}')
+
+    def ocr(self, reader, image):
+        reader.first_result_valid = True
+        if isinstance(reader, box.AmountOcr):
+            values = [self.pages[self.index][(x - 217) // 159][1] for x, _, _, _ in reader.buttons]
+            return values if len(values) > 1 else values[0]
+        if reader is box.BOX_STOCK:
+            return self.stock
+        if reader is box.BOX_REMAIN:
+            reader.first_result_valid = not self.blank
+            return self.stock - self.amount + self.preview_error
+        self.assertEqual(reader.buttons, [box.BOX_AMOUNT_OCR.area])
+        return self.amount
+
+    def multi_click(self, button, n, interval):
+        self.assertIn(button, (AMOUNT_PLUS, AMOUNT_MINUS))
+        self.amount += n if button == AMOUNT_PLUS else -n
+
+    def click(self, button):
+        if button.name.startswith('TEMPLATE_BOX_T'):
+            self.slot = (button.area[0] - 177) // 159
+            self.tier, self.stock = self.pages[self.index][self.slot]
+            self.show(box.BOX_USE)
+            if self.tier == 3:
+                x, y, right, bottom = box.BOX_USE.area
+                self.image[y:bottom, x - 146:right - 146] = self.image[y:bottom, x:right]
+                self.image[y:bottom, x:right] = 0
+            self.icon(self.tier, 408, 328)
+        elif button == box.BOX_USE:
+            self.assertEqual(button.button[0], 604 if self.tier == 3 else 750)
+            self.reward = False
+            self.amount = 1
+            if self.full:
+                self.show(box.EQUIPMENT_FULL)
+            elif self.single:
+                self.show(box.GET_ITEMS_1)
+            else:
+                self.show(box.BOX_AMOUNT_CONFIRM, box.AMOUNT_MAX, AMOUNT_PLUS, AMOUNT_MINUS)
+        elif button == box.AMOUNT_MAX:
+            self.amount = min(self.stock, 100)
+        elif button == box.BOX_AMOUNT_CONFIRM:
+            self.show(box.GET_ITEMS_1)
+        elif button == box.MATERIAL_ENTER:
+            if self.full or self.reward:
+                self.show_page(self.index)
+            else:
+                self.show(box.EQUIP_CONFIRM)
+        elif button == box.EQUIP_CONFIRM:
+            self.show(box.EQUIP_CONFIRM_2)
+        elif button == box.EQUIP_CONFIRM_2:
+            self.opened.append((self.tier, self.amount))
+            page = self.pages[self.index]
+            if self.amount == self.stock:
+                page.pop(self.slot)
+            else:
+                page[self.slot] = (self.tier, self.stock - self.amount)
+            self.reward = True
+            self.show(box.GET_ITEMS_2)
+        elif button in (box.BOX_CLOSE, box.BOX_CANCEL):
+            self.show_page(self.index)
+        else:
+            self.fail(f'Unexpected click: {button}')
+
+    def run_tool(self, *pages):
+        self.pages = list(pages)
+        self.show_page(0)
+        self.tool.run()
+
+    def test_default_and_invalid_config_do_not_open_storage(self):
+        self.tool.run()
+        self.configure(1)
+        for amount, keep in [(0, 100), (1.5, 0), (1, -1), (None, 1), (1, 'bad')]:
+            self.configure(2, 'fixed', amount, keep)
+            self.tool.run()
+        self.tool.ui_goto_storage.assert_not_called()
+
+    def test_fixed_total_across_depleted_stacks(self):
+        self.configure(1, 'fixed', 8, 0)
+        self.run_tool([(1, 3), (1, 30)])
+        self.assertEqual(self.opened, [(1, 3), (1, 5)])
+        self.assertEqual(self.pages, [[(1, 25)]])
+        self.assertEqual(self.tool.opened, {1: 8})
+
+    def test_max_then_partial_and_summary(self):
+        self.configure(2, 'fixed', 350)
+        self.run_tool([(2, 500)])
+        self.assertEqual(self.opened, [(2, 100)] * 3 + [(2, 50)])
+        self.assertEqual(self.tool.device.multi_click.call_count, 1)
+        self.log.attr.assert_any_call('Total opened', 350)
+        self.log.attr.assert_any_call('Completed batches', 4)
+
+    def test_keep_per_faction_and_skip_gold(self):
+        self.configure(3)
+        self.run_tool([(3, 91), (3, 26), (3, 104), (3, 78), (4, 300)])
+        self.assertEqual(self.opened, [(3, 4)])
+        self.assertEqual(self.pages[0][2:], [(3, 100), (3, 78), (4, 300)])
+
+    def test_pages_and_independent_targets(self):
+        self.configure(1, 'fixed', 8)
+        self.configure(2, 'fixed', 12)
+        self.run_tool([(1, 109), (2, 102)], [], [(1, 103), (2, 100)])
+        self.assertEqual(self.opened, [(1, 3), (1, 5), (2, 2)])
+        self.assertEqual(self.tool.opened, {1: 8, 2: 2})
+        self.scroll.set_bottom.assert_called_once_with(main=self.tool)
+        self.assertEqual(self.scroll.prev_page.call_count, 2)
+
+    def test_all_mode_ignores_fixed_limit(self):
+        self.configure(2, 'all', 1, 0)
+        self.run_tool([(2, 102), (2, 3), (4, 99)])
+        self.assertEqual(self.opened, [(2, 100), (2, 2), (2, 3)])
+        self.assertEqual(self.pages, [[(4, 99)]])
+
+    def test_blank_remaining_does_not_mean_zero(self):
+        self.configure(1, 'all', keep=0)
+        self.blank = True
+        self.run_tool([(1, 10)])
+        self.assertFalse(self.opened)
+        self.tool.device.click.assert_called_with(box.BOX_CANCEL)
+
+    def test_wrong_preview_or_excess_selection_cancels(self):
+        self.configure(2, 'fixed', 3)
+        self.preview_error = -1
+        self.run_tool([(2, 200)])
+        self.preview_error = 0
+        self.tool._handle_use_box_amount = Mock(return_value=4)
+        self.run_tool([(2, 200)])
+        self.assertFalse(self.opened)
+        self.assertEqual(self.tool.opened, {2: 0})
+        self.assertNotIn(box.BOX_AMOUNT_CONFIRM, [c[0][0] for c in self.tool.device.click.call_args_list])
+
+    def test_storage_full_never_uses_inventory(self):
+        self.configure(1)
+        self.configure(2)
+        self.full = True
+        self.run_tool([(1, 110), (2, 110)])
+        self.assertFalse(self.opened)
+        self.assertEqual(self.tool.batches, 0)
+        self.tool.device.click.assert_called_with(box.MATERIAL_ENTER)
+
+    def test_single_box_both_possible_screens(self):
+        self.configure(3, 'all', keep=0)
+        for self.single in (False, True):
+            self.run_tool([(3, 1)])
+            self.assertEqual(self.tool.opened, {3: 1})
+        self.assertEqual(self.opened, [(3, 1), (3, 1)])
+
+    def test_wrong_tier_on_detail_cannot_open(self):
+        self.configure(3)
+        self.tool.image_crop = Mock(return_value=np.zeros((135, 135, 3), dtype=np.uint8))
+        self.run_tool([(3, 200)])
+        self.assertFalse(self.opened)
+        self.tool.device.click.assert_called_with(box.BOX_CLOSE)
+
+    def test_real_t5_and_clipped_label_do_not_match(self):
+        self.image = load_image(MATERIAL_STABLE_CHECK.file)
+        self.tool.device.image = self.image
+        self.icon(2, 177, 580)
+        for rarity in (1, 2, 3):
+            self.assertEqual(list(self.tool._boxes_in_page(rarity, 0)), [])
+
+    def test_detail_protects_reserve_if_list_overreads(self):
+        self.configure(3)
+        self.replace(box.AmountOcr, 'ocr', return_value=190)
+        self.run_tool([(3, 90)])
+        self.assertFalse(self.opened)
+        self.tool.device.click.assert_called_with(box.BOX_CLOSE)
+
+    def test_process_dispatch_binds_config_and_finishes(self):
+        with patch('module.webui.fake_pil_module.import_fake_pil_module'):
+            from module.webui import process_manager as pm
+        config = read('config/template.json')
+        config[TASK]['EquipmentBoxT2'].update(Mode='fixed', Amount=2)
+        self.pages = [[(2, 105)]]
+        self.show_page(0)
+        self.replace(AzurLaneConfig, 'read_file', return_value=config)
+        write = self.replace(AzurLaneConfig, 'write_file')
+        self.replace(AzurLaneAutoScript, 'device', new=self.tool.device)
+        self.replace(box.EquipmentBoxDisassemble, 'early_ocr_import')
+        self.replace(box.EquipmentBoxDisassemble, 'ui_goto_storage')
+        self.replace(box.EquipmentBoxDisassemble, '_wait_until_storage_stable')
+        self.replace(pm, 'set_file_logger')
+        self.replace(pm, 'set_func_logger')
+        self.replace(pm, 'remove_fake_pil_module')
+        log = self.replace(pm, 'logger')
+        pm.ProcessManager.run_process('boxes_test', TASK, Mock())
+        log.exception.assert_not_called()
+        log.info.assert_called_with('[boxes_test] exited. Reason: Finish\n')
+        write.assert_not_called()
+        self.assertEqual(self.opened, [(2, 2)])
+
+
+class TestBoxConfig(unittest.TestCase):
+    def test_research_e_keeps_its_own_disassembly_path(self):
+        from module.research.research import RewardResearch, page_research
+        self.assertIs(RewardResearch.storage_disassemble_equipment, box.StorageHandler.storage_disassemble_equipment)
+        research = Mock()
+        project = Mock(genre='E', equipment_amount=15)
+        RewardResearch.research_project_start_with_requirements(research, project)
+        self.assertEqual(research.method_calls, [
+            call.research_project_start(project, add_queue=False),
+            call.storage_disassemble_equipment(amount=15),
+            call.ui_ensure(page_research),
+            call.research_project_list_init(),
+            call.research_project_start(project, add_queue=True),
+        ])
+
+    def test_manual_only_and_translations(self):
+        self.assertIn(TASK, get_available_func())
+        menu = read('module/config/argument/menu.json')['Tool']
+        self.assertEqual(menu['page'], 'tool')
+        self.assertIn(TASK, menu['tasks'])
+        template = read('config/template.json')[TASK]
+        self.assertFalse(Function(template).enable)
+        args = read('module/config/argument/args.json')[TASK]
+        groups = ['EquipmentBoxT1', 'EquipmentBoxT2', 'EquipmentBoxT3']
+        self.assertEqual(list(args), groups + ['Storage'])
+        for group in groups:
+            self.assertEqual(template[group], dict(Mode='skip', Amount=100, Keep=100))
+            self.assertEqual(args[group]['Mode']['option'], ['skip', 'fixed', 'all'])
+            for name, value in template[group].items():
+                self.assertEqual(getattr(GeneratedConfig, group + '_' + name), value)
+                self.assertEqual(args[group][name]['value'], value)
+        for lang in ('zh-CN', 'zh-TW', 'en-US', 'ja-JP'):
+            text = read(f'module/config/i18n/{lang}.json')
+            self.assertNotIn(TASK, text['Task'][TASK]['name'])
+            for group in groups:
+                self.assertNotIn(group + '.', str(text[group]))
+                for mode in ('skip', 'fixed', 'all'):
+                    self.assertNotEqual(text[group]['Mode'][mode], mode)
+
+    def test_tool_page_start_stop(self):
+        from pywebio import session
+        from pywebio.session.threadbased import ThreadBasedSession
+        with patch('module.webui.fake_pil_module.import_fake_pil_module'):
+            from module.webui import app
+        web = ThreadBasedSession(None, {})
+        web.register_thread(threading.current_thread())
+        self.addCleanup(web.close, nonblock=True)
+        gui = object.__new__(app.AlasGUI)
+        gui.alive, gui.scope = True, {}
+        gui.alas_name, gui.alas_mod = 'boxes_test', 'alas'
+        gui.ALAS_MENU = read('module/config/argument/menu.json')
+        gui.ALAS_ARGS = read('module/config/argument/args.json')
+        gui.alas_overview = Mock()
+        gui.alas_config = Mock()
+        gui.alas_config.read_file.return_value = read('config/template.json')
+        with patch.object(session, '_active_session_cls', [ThreadBasedSession]), \
+                patch.object(app, 't', lambda key, *a: key), patch.object(app.RichLog, 'get_width', return_value=80):
+            for gui.is_mobile in (False, True):
+                gui.alas = Mock(alive=False)
+                gui.task_handler = Mock()
+                gui.alas_set_menu()
+                tools = next(c['spec']['data']['contents'] for c in web.get_task_commands()
+                             if c.get('spec', {}).get('data', {}).get('title') == 'Menu.Tool.name')
+                button = next(b for b in tools if b['buttons'][0]['label'] == f'Task.{TASK}.name')
+                web.callbacks[button['callback_id']][0](0)
+                page = str(web.get_task_commands())
+                for tier in (1, 2, 3):
+                    for field in ('Mode', 'Amount', 'Keep'):
+                        self.assertIn(f'{TASK}_EquipmentBoxT{tier}_{field}', page)
+                gui.alas.start.assert_not_called()
+                switch = gui.task_handler.add.call_args_list[0][0][0]
+                next(switch)
+                for gui.alas.alive, action in [(False, 'Start'), (True, 'Stop')]:
+                    next(switch)
+                    commands = web.get_task_commands()
+                    self.assertIn('Gui.Button.' + action, str(commands))
+                    web.callbacks[list(web.callbacks)[-1]][0](0)
+                gui.alas.start.assert_called_once_with(TASK)
+                gui.alas.stop.assert_called_once_with()
+
+
+if __name__ == '__main__':
+    unittest.main()

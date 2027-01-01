@@ -930,6 +930,24 @@ EventStory:
     type: checkbox
     value: true
     option: [ true, false ]
+EquipmentBoxT1:
+  Mode:
+    value: skip
+    option: [ skip, fixed, all ]
+  Amount: 100
+  Keep: 100
+EquipmentBoxT2:
+  Mode:
+    value: skip
+    option: [ skip, fixed, all ]
+  Amount: 100
+  Keep: 100
+EquipmentBoxT3:
+  Mode:
+    value: skip
+    option: [ skip, fixed, all ]
+  Amount: 100
+  Keep: 100
 IslandProductionPlanner:
   RescanIslandTechnology: false
   DailyProfitLowerLimit: 50000

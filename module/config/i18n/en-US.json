@@ -302,6 +302,10 @@
       "name": "Event Story",
       "help": ""
     },
+    "EquipmentBoxDisassemble": {
+      "name": "Gear Box Disassembly",
+      "help": "Disassemble all gear from these boxes only. Stop if storage is full and leave existing gear untouched."
+    },
     "IslandProductionPlanner": {
       "name": "Island Production Planner",
       "help": "Use linear programming to optimize the island production plan from your settings and generate the configuration for Island Production."
@@ -3156,6 +3160,69 @@
       "help": "Restart the game during story battles to skip them; disable if your client auto-skips battles",
       "True": "Enabled",
       "False": "False"
+    }
+  },
+  "EquipmentBoxT1": {
+    "_info": {
+      "name": "T1 Gear Boxes (White)",
+      "help": "Disassemble all gear from these boxes only. Stop if storage is full and leave existing gear untouched."
+    },
+    "Mode": {
+      "name": "Mode",
+      "help": "Opening all boxes still respects the reserve for each faction.",
+      "skip": "Skip",
+      "fixed": "Open a fixed number",
+      "all": "Open all"
+    },
+    "Amount": {
+      "name": "Boxes to open",
+      "help": "In fixed mode, this is the total limit across all four factions."
+    },
+    "Keep": {
+      "name": "Reserve per faction",
+      "help": "Keep this many boxes of each faction. Set to 0 to allow using the entire stack."
+    }
+  },
+  "EquipmentBoxT2": {
+    "_info": {
+      "name": "T2 Gear Boxes (Blue)",
+      "help": ""
+    },
+    "Mode": {
+      "name": "Mode",
+      "help": "Opening all boxes still respects the reserve for each faction.",
+      "skip": "Skip",
+      "fixed": "Open a fixed number",
+      "all": "Open all"
+    },
+    "Amount": {
+      "name": "Boxes to open",
+      "help": "In fixed mode, this is the total limit across all four factions."
+    },
+    "Keep": {
+      "name": "Reserve per faction",
+      "help": "Keep this many boxes of each faction. Set to 0 to allow using the entire stack."
+    }
+  },
+  "EquipmentBoxT3": {
+    "_info": {
+      "name": "T3 Gear Boxes (Purple)",
+      "help": ""
+    },
+    "Mode": {
+      "name": "Mode",
+      "help": "Opening all boxes still respects the reserve for each faction.",
+      "skip": "Skip",
+      "fixed": "Open a fixed number",
+      "all": "Open all"
+    },
+    "Amount": {
+      "name": "Boxes to open",
+      "help": "In fixed mode, this is the total limit across all four factions."
+    },
+    "Keep": {
+      "name": "Reserve per faction",
+      "help": "Keep this many boxes of each faction. Set to 0 to allow using the entire stack."
     }
   },
   "IslandProductionPlanner": {

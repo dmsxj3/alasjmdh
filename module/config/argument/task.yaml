@@ -367,6 +367,10 @@ Tool:
       - OpsiDaemon
     EventStory:
       - EventStory
+    EquipmentBoxDisassemble:
+      - EquipmentBoxT1
+      - EquipmentBoxT2
+      - EquipmentBoxT3
     IslandProductionPlanner:
       - IslandProductionPlanner
     Benchmark:

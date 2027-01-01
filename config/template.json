@@ -2167,6 +2167,26 @@
       "Storage": {}
     }
   },
+  "EquipmentBoxDisassemble": {
+    "EquipmentBoxT1": {
+      "Mode": "skip",
+      "Amount": 100,
+      "Keep": 100
+    },
+    "EquipmentBoxT2": {
+      "Mode": "skip",
+      "Amount": 100,
+      "Keep": 100
+    },
+    "EquipmentBoxT3": {
+      "Mode": "skip",
+      "Amount": 100,
+      "Keep": 100
+    },
+    "Storage": {
+      "Storage": {}
+    }
+  },
   "IslandProductionPlanner": {
     "IslandProductionPlanner": {
       "RescanIslandTechnology": false,

@@ -452,6 +452,10 @@ class AzurLaneAutoScript:
         from module.eventstory.eventstory import EventStory
         EventStory(config=self.config, device=self.device, task="EventStory").run()
 
+    def equipment_box_disassemble(self):
+        from module.storage.box_disassemble import EquipmentBoxDisassemble
+        EquipmentBoxDisassemble(config=self.config, device=self.device, task="EquipmentBoxDisassemble").run()
+
     def island_production_planner(self):
         from module.island_handler.production_planner import IslandProductionPlanner
         IslandProductionPlanner(config=self.config, device=self.device, task="IslandProductionPlanner").run()

@@ -561,6 +561,21 @@ class GeneratedConfig:
     # Group `EventStory`
     EventStory_SkipBattle = True  # True, False
 
+    # Group `EquipmentBoxT1`
+    EquipmentBoxT1_Mode = 'skip'  # skip, fixed, all
+    EquipmentBoxT1_Amount = 100
+    EquipmentBoxT1_Keep = 100
+
+    # Group `EquipmentBoxT2`
+    EquipmentBoxT2_Mode = 'skip'  # skip, fixed, all
+    EquipmentBoxT2_Amount = 100
+    EquipmentBoxT2_Keep = 100
+
+    # Group `EquipmentBoxT3`
+    EquipmentBoxT3_Mode = 'skip'  # skip, fixed, all
+    EquipmentBoxT3_Amount = 100
+    EquipmentBoxT3_Keep = 100
+
     # Group `IslandProductionPlanner`
     IslandProductionPlanner_RescanIslandTechnology = False
     IslandProductionPlanner_DailyProfitLowerLimit = 50000

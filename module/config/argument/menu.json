@@ -117,6 +117,7 @@
       "Daemon",
       "OpsiDaemon",
       "EventStory",
+      "EquipmentBoxDisassemble",
       "IslandProductionPlanner",
       "Benchmark",
       "AzurLaneUncensored",

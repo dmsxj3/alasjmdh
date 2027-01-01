@@ -10241,6 +10241,73 @@
       }
     }
   },
+  "EquipmentBoxDisassemble": {
+    "EquipmentBoxT1": {
+      "Mode": {
+        "type": "select",
+        "value": "skip",
+        "option": [
+          "skip",
+          "fixed",
+          "all"
+        ]
+      },
+      "Amount": {
+        "type": "input",
+        "value": 100
+      },
+      "Keep": {
+        "type": "input",
+        "value": 100
+      }
+    },
+    "EquipmentBoxT2": {
+      "Mode": {
+        "type": "select",
+        "value": "skip",
+        "option": [
+          "skip",
+          "fixed",
+          "all"
+        ]
+      },
+      "Amount": {
+        "type": "input",
+        "value": 100
+      },
+      "Keep": {
+        "type": "input",
+        "value": 100
+      }
+    },
+    "EquipmentBoxT3": {
+      "Mode": {
+        "type": "select",
+        "value": "skip",
+        "option": [
+          "skip",
+          "fixed",
+          "all"
+        ]
+      },
+      "Amount": {
+        "type": "input",
+        "value": 100
+      },
+      "Keep": {
+        "type": "input",
+        "value": 100
+      }
+    },
+    "Storage": {
+      "Storage": {
+        "type": "storage",
+        "value": {},
+        "valuetype": "ignore",
+        "display": "disabled"
+      }
+    }
+  },
   "IslandProductionPlanner": {
     "IslandProductionPlanner": {
       "RescanIslandTechnology": {
