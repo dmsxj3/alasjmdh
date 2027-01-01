@@ -27,6 +27,7 @@ from dev_tools.commission_log_analyzer import (
 RUN = re.compile(r'^Campaign run:\s*(?:event="?([^",\s]+)"?,\s*)?name="?([^",\s]+)"?\s*$')
 LEGACY_EVENT = re.compile(r"Stage name (\S+) is from event (\S+)")
 RUN_COUNT = re.compile(r"Count(?: remain)?: \d+")
+FARMING_MAP = re.compile(r"1[2-6]-[1-4]|event_[^/]+/[abt][1-9]\d*", re.I)
 PRE_ENTRY_STOPS = {"Emotion control", "Delay current task to prevent emotion control in the future",
                    "<<< FINDING FLAGSHIP >>>", "<<< FINDING VANGUARD >>>"}
 OIL = re.compile(r'^\[OCR_OIL\s+[^]]+\]\s*(\d+|\d{1,3}(?:,\d{3})+)$')
@@ -234,15 +235,16 @@ class CampaignLog:
     anomalies: list = field(default_factory=list)
     invalid_cards: dict = field(default_factory=dict)
     opsi_after_scan: set = field(default_factory=set)
+    other_starts: list = field(default_factory=list)
 
 
 def _read_log(path, compact):
-    """Parse boards and campaign markers in a single pass over the same lines."""
+    """Parse scans and sorties once. Compact summaries are for the farming dashboard."""
     data = CampaignLog()
     active = None
     showing = urgent = False
     board = None
-    in_opsi = False
+    in_opsi = farming = False
     previous_time = None
     follows_end = False
     previous_line = event_stage = None
@@ -254,31 +256,39 @@ def _read_log(path, compact):
             # ALAS announces a run before checking morale or changing ships.
             started = active.enter_line or active.battles or active.complete
             if started or not preparation_stopped or active.oil_reasons:
-                active.measure()
-                data.sorties.append(active)
+                if compact and not (farming and FARMING_MAP.fullmatch(active.map_name or "")):
+                    # A non-farming sortie disqualifies the entire interval.
+                    data.other_starts.append(active.start_line)
+                else:
+                    active.measure()
+                    data.sorties.append(active)
             active = None
             preparation_stopped = False
 
     def consume(line, raw, parsed):
         nonlocal active, showing, urgent, board, previous_time, follows_end
-        nonlocal previous_line, event_stage, preparation_stopped, in_opsi
+        nonlocal previous_line, event_stage, preparation_stopped, in_opsi, farming
         previous, previous_line = previous_line, parsed
         if parsed:
             stamp, body = parsed
         else:
             stamp, body = None, raw.strip()
 
-        # Older logs put the stage heading immediately before Count. Event
-        # headings such as B3 need the matching folder from this task.
         if stamp and body.startswith(("Scheduler: Start task", "Scheduler: End task")):
+            finish()
             in_opsi = body.startswith("Scheduler: Start task `Opsi")
+            farming = body == "Scheduler: Start task `GemsFarming`"
+            follows_end = False
             event_stage = None
+            return
         elif in_opsi and board and body == "Combat end." and stamp:
             # A visit to the shop or a task without combat does not mix drops.
             data.opsi_after_scan.add(board)
         elif body.startswith("Stage name "):
             event_stage = LEGACY_EVENT.fullmatch(body)
 
+        # Older logs put the stage heading immediately before Count. Event
+        # headings such as B3 need the matching folder from this task.
         run = None
         if body.startswith("Campaign run:") and stamp:
             event_stage = None
@@ -304,10 +314,10 @@ def _read_log(path, compact):
             previous_time = stamp
             return
         if stamp and body == "COMMISSION SCAN":
-            in_opsi = False
+            finish()
+            in_opsi = farming = False
             event_stage = None
             follows_end = False
-            finish()
             board, showing, urgent = line, False, False
             return
         if board and stamp:
@@ -354,9 +364,6 @@ def _read_log(path, compact):
                                 or EXTERNAL.search(body)):
                 follows_end = False
             return
-        if body.startswith("Scheduler: End task") or body.startswith("Scheduler: Start task"):
-            finish()
-            return
         if body == "<<< ENTER MAP >>>":
             if active.enter_line:
                 active.oil_reasons.append("battle_boundary_unclear")
@@ -385,7 +392,7 @@ def _read_log(path, compact):
 
 # Only the dashboard uses the cache. CLI evidence still includes every battle and reading.
 # Bump the format when changing the extracted facts, not for display changes.
-_CACHE_VERSION = 3
+_CACHE_VERSION = 4
 _Run = collections.namedtuple("_Run", (
     "start_line start_time end_time map_name complete duration_seconds anomaly_flags "
     "oil_reasons oil_valid oil_used full_oil_used missing_final_oil continued "
@@ -407,17 +414,18 @@ def _pack_log(snapshots, data):
     ]
     runs = [[getattr(s, k) for k in _Run._fields] for s in data.sorties]
     return [boards, runs, data.ends, data.orphan_ends, data.anomalies,
-            list(data.invalid_cards.items()), sorted(data.opsi_after_scan)]
+            list(data.invalid_cards.items()), sorted(data.opsi_after_scan), data.other_starts]
 
 
 def _unpack_log(path, facts):
-    boards, runs, ends, orphans, anomalies, invalid, opsi = facts
+    boards, runs, ends, orphans, anomalies, invalid, opsi, other_starts = facts
     snapshots = [
         ScanSnapshot(str(path), index, timestamp, line, scan_complete=complete,
                      urgent_all=[CommissionEntry(**item) for item in entries])
         for index, timestamp, line, complete, entries in boards
     ]
-    return snapshots, CampaignLog([_Run(*r) for r in runs], ends, orphans, anomalies, dict(invalid), set(opsi))
+    return snapshots, CampaignLog([_Run(*r) for r in runs], ends, orphans, anomalies,
+                                  dict(invalid), set(opsi), other_starts)
 
 
 def _cached_log(path):
@@ -442,7 +450,7 @@ def _cached_log(path):
 
 
 def parse_sorties(path):
-    return _read_log(path, compact=True)[1].sorties
+    return _read_log(path, compact=False)[1].sorties
 
 
 def _uncertain(scan, data):
@@ -471,11 +479,13 @@ def _inferred_costs(trips):
     return costs
 
 
-def _interval(a, b, data, aborted):
+def _interval(a, b, data, aborted, farming_only=False):
     def inside(line):
         return a.source_line < line < b.source_line
 
     trips = [s for s in data.sorties if inside(s.start_line)]
+    if farming_only and (not trips or any(inside(line) for line in data.other_starts)):
+        return None
     ends = [ln for ln in data.ends if inside(ln)]
     orphans = [ln for ln in data.orphan_ends if inside(ln)]
     anomalies = [x for x in data.anomalies if inside(x["line"])]
@@ -576,10 +586,11 @@ def _records(path, tracker, compact=False):
             aborted.append(scan.source_line)
             continue
         if previous:
-            interval = _interval(previous, scan, data, aborted)
-            if compact and previous.source_line in data.opsi_after_scan:
-                interval["opsi_combat"] = True
-            yield interval
+            interval = _interval(previous, scan, data, aborted, farming_only=compact)
+            if interval is not None:
+                if compact and previous.source_line in data.opsi_after_scan:
+                    interval["opsi_combat"] = True
+                yield interval
         previous, aborted = scan, []
     for s in data.sorties:
         if compact:
@@ -684,6 +695,10 @@ def analyze_files(paths, reset_between_files=False, stream=None, *, compact=Fals
         "map_changed_interval_count", "unknown_interval_count", "interval_confirmed_total",
         "uncertain_total", "oil_invalid_interval_count", "invalid_sortie_oil_interval_count"
     )}
+    if compact:
+        # All scans still feed deduplication, but the UI reports only scoped intervals.
+        result["observed_new_total"] = summary["interval_confirmed_total"]
+        result["observed_uncertain_total"] = summary["uncertain_total"]
     result.update(_measured_totals(valid))
     result["unknown_map_interval_count"] = result.pop("unknown_interval_count")
     result["invalid_interval_count"] = summary["interval_count"] - len(valid)

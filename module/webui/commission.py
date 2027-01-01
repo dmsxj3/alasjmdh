@@ -122,7 +122,9 @@ def _report(name, days, measured, reference, intervals):
     meta = (f'<div class="ce-meta"><span><b>{escape(name)}</b> · {dates} · {_label("Files", len(days))}</span>'
             f'<span>{_label("Entry", ENTRY_OIL)}</span></div>')
     if not intervals:
-        return meta + f'<p>{_label("NoScans", measured["complete_scan_count"])}</p>'
+        count = measured["complete_scan_count"]
+        message = _label("NoScans", count) if count < 2 else _label("NoData")
+        return meta + f'<p>{message}</p><p>{_label("FarmingScope")}</p>'
 
     actual = _metric("Measured", measured["valid_interval_efficiency"], measured["confirmed_new_total"],
                      measured["oil_used_total"], measured["valid_interval_count"], measured["measured_sortie_count"])
@@ -136,7 +138,7 @@ def _report(name, days, measured, reference, intervals):
     excluded = measured["invalid_reason_counts"].get("opsi_combat", 0)
     if excluded:
         observed += " " + _label("OpsiExcluded", excluded)
-    rules = [_label("Formula"), _label("Method"), _label("OpsiRule")]
+    rules = [_label("FarmingScope"), _label("Formula"), _label("Method"), _label("OpsiRule")]
     return (meta + f'<div class="ce-rates">{actual}{inferred}{combined}</div><p>{counts}</p><p>{observed}</p>'
             + _comparison(measured, reference)
             + _details(intervals, reference["averages"])

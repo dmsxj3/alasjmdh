@@ -126,16 +126,24 @@ class TestCommissionPage(unittest.TestCase):
             self.assertEqual(html.count(f'—<small>{labels["RunCount"].format(0)}</small>'), 3)
             self.assertIn("<td>149</td>", html)
 
+    def test_no_farming_runs_explains_scope_instead_of_missing_scans(self):
+        with patch.object(commission, "t", lambda key, *args: key):
+            html = commission._report("test_1", ["2027-01-01"], {"complete_scan_count": 2}, {}, [])
+        self.assertIn("Gui.CommissionEfficiency.FarmingScope", html)
+        self.assertIn("Gui.CommissionEfficiency.NoData", html)
+        self.assertNotIn("Gui.CommissionEfficiency.NoScans", html)
+
     def test_report_distinguishes_direct_inferred_and_mean_costs(self):
         from datetime import datetime, timedelta
         board = ["COMMISSION SCAN", "SHOWING COMMISSION", "Daily commission", "[Running] 0/4"]
+        farm = ["Scheduler: Start task `GemsFarming`"]
         start = ['Campaign run: event="campaign_main", name=campaign_12_1', '<<< ENTER MAP >>>', 'BATTLE_0']
         end = "<<< CAMPAIGN END >>>"
-        lines = (board + start + ["[OCR_OIL 0.1s] 200", "[BattleUI] PAUSE", end]
+        lines = (board + farm + start + ["[OCR_OIL 0.1s] 200", "[BattleUI] PAUSE", end]
                  + start + ["[OCR_OIL 0.1s] 169", "[BattleUI] PAUSE", "Combat end.", "[OCR_OIL 0.1s] 162", end]
                  + start + ["[OCR_OIL 0.1s] 152", "[BattleUI] PAUSE", end] + board
                  + ["Scheduler: Start task `OpsiDaily`", "Combat end.", "Scheduler: End task `OpsiDaily`"]
-                 + start + ["[OCR_OIL 0.1s] 132", "[BattleUI] PAUSE", end] + board)
+                 + farm + start + ["[OCR_OIL 0.1s] 132", "[BattleUI] PAUSE", end] + board)
         with self.log.open("w", encoding="utf-8") as stream:
             for i, body in enumerate(lines):
                 stamp = datetime(2027, 1, 1) + timedelta(seconds=i)
