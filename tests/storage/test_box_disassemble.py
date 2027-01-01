@@ -11,7 +11,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'campaign'))
 from _offline_env import prepare_standalone
 
-prepare_standalone()
+prepare_standalone(real_ocr=True)
 from alas import AzurLaneAutoScript
 from module.base.utils import load_image
 from module.config.config import AzurLaneConfig, Function
@@ -44,13 +44,16 @@ class TestEquipmentBoxes(unittest.TestCase):
         self.pages = [[]]
         self.index = 0
         self.opened = []
+        self.starts = []
+        self.names = []
+        self.labels = load_image(SAMPLES / 'counts-5.png')
         self.blank = self.full = self.single = False
         self.preview_error = 0
         self.moves = 0
         self.scroll = self.replace(box, 'MATERIAL_SCROLL')
         self.scroll.appear.side_effect = lambda main: len(self.pages) > 1
         self.scroll.at_top.side_effect = lambda main: self.index == 0
-        self.scroll.prev_page.side_effect = lambda main: self.show_page(self.index - 1)
+        self.scroll.prev_page.side_effect = lambda main, page: self.show_page(self.index - 1)
         self.scroll.set_bottom.side_effect = lambda main: self.show_page(len(self.pages) - 1)
         self.replace(box.Digit, 'ocr', autospec=True, side_effect=self.ocr)
         self.log = self.replace(box, 'logger')
@@ -80,7 +83,11 @@ class TestEquipmentBoxes(unittest.TestCase):
         self.index = index
         self.show(MATERIAL_CHECK)
         for i, (tier, _) in enumerate(self.pages[index]):
-            self.icon(tier, 177 + 159 * i, 153)
+            x = 177 + 159 * i
+            self.icon(tier, x, 153)
+            faction = self.names[index][i] if self.names else i
+            source = (177, 336, 494, 653)[faction % 4]
+            self.image[228:252, x-24:x+45] = self.labels[583:607, source-24:source+45]
 
     def screenshot(self):
         self.moves += 1
@@ -116,6 +123,7 @@ class TestEquipmentBoxes(unittest.TestCase):
             self.icon(self.tier, 408, 328)
         elif button == box.BOX_USE:
             self.assertEqual(button.button[0], 604 if self.tier == 3 else 750)
+            self.starts.append((self.tier, self.stock))
             self.reward = False
             self.amount = 1
             if self.full:
@@ -140,6 +148,8 @@ class TestEquipmentBoxes(unittest.TestCase):
             page = self.pages[self.index]
             if self.amount == self.stock:
                 page.pop(self.slot)
+                if self.names:
+                    self.names[self.index].pop(self.slot)
             else:
                 page[self.slot] = (self.tier, self.stock - self.amount)
             self.reward = True
@@ -151,6 +161,7 @@ class TestEquipmentBoxes(unittest.TestCase):
 
     def run_tool(self, *pages):
         self.pages = list(pages)
+        self.names = [list(range(len(page))) for page in pages]
         self.show_page(0)
         self.tool.run()
 
@@ -203,12 +214,35 @@ class TestEquipmentBoxes(unittest.TestCase):
         clicks = self.replay_result(['t3-confirm', 't2-selected', 't3-salvage'])
         self.assertNotIn('SR_SSR_CONFIRM', clicks)
 
-    def test_fixed_total_across_depleted_stacks(self):
-        self.configure(1, 'fixed', 8, 0)
-        self.run_tool([(1, 3), (1, 30)])
-        self.assertEqual(self.opened, [(1, 3), (1, 5)])
-        self.assertEqual(self.pages, [[(1, 25)]])
-        self.assertEqual(self.tool.opened, {1: 8})
+    def test_fixed_per_faction_largest_first(self):
+        self.configure(1, 'fixed', 100)
+        self.run_tool([(1, 200), (1, 199), (1, 500), (1, 216)])
+        self.assertEqual(self.starts, [(1, 500), (1, 216), (1, 200)])
+        self.assertEqual(self.pages, [[(1, 100), (1, 199), (1, 400), (1, 116)]])
+        self.assertEqual(self.tool.opened, {1: 300})
+
+    def test_equal_counts_are_distinct_and_do_not_repeat(self):
+        self.configure(2, 'fixed', 25)
+        self.run_tool([(2, 175), (2, 175), (2, 150), (2, 124)])
+        self.assertEqual(self.pages, [[(2, 150), (2, 150), (2, 125), (2, 124)]])
+        self.assertEqual(self.tool.opened, {2: 75})
+
+    def test_every_amount_from_one_through_one_hundred(self):
+        for n in range(1, 101):
+            with self.subTest(amount=n):
+                self.stock, self.amount = 500, 1
+                self.show(box.BOX_AMOUNT_CONFIRM, box.AMOUNT_MAX, AMOUNT_PLUS, AMOUNT_MINUS)
+                self.assertTrue(self.tool._set_box_amount(self.stock, n))
+                self.assertEqual(self.amount, n)
+
+    def test_requested_amount_with_four_factions(self):
+        for n in (1, 5, 25, 30, 100):
+            with self.subTest(amount=n):
+                self.moves = 0
+                self.configure(2, 'fixed', n)
+                self.run_tool([(2, 600), (2, 300), (2, 400), (2, 500)])
+                self.assertEqual(self.tool.opened, {2: 4 * n})
+                self.assertEqual(self.pages[0], [(2, s - n) for s in (600, 300, 400, 500)])
 
     def test_max_then_partial_and_summary(self):
         self.configure(2, 'fixed', 350)
@@ -227,11 +261,26 @@ class TestEquipmentBoxes(unittest.TestCase):
     def test_pages_and_independent_targets(self):
         self.configure(1, 'fixed', 8)
         self.configure(2, 'fixed', 12)
-        self.run_tool([(1, 109), (2, 102)], [], [(1, 103), (2, 100)])
-        self.assertEqual(self.opened, [(1, 3), (1, 5), (2, 2)])
-        self.assertEqual(self.tool.opened, {1: 8, 2: 2})
-        self.scroll.set_bottom.assert_called_once_with(main=self.tool)
-        self.assertEqual(self.scroll.prev_page.call_count, 2)
+        self.pages = [[(1, 209), (2, 102)], [], [(1, 109), (2, 120)]]
+        self.names = [[2, 3], [], [0, 1]]
+        self.show_page(0)
+        self.tool.run()
+        self.assertEqual(self.starts, [(1, 209), (1, 109), (2, 120)])
+        self.assertEqual(self.tool.opened, {1: 16, 2: 12})
+
+    def test_overlapping_pages_do_not_count_the_same_faction_twice(self):
+        self.pages = [[(2, 215), (2, 520)], [(2, 520), (2, 422)]]
+        self.names = [[0, 1], [1, 2]]
+        self.show_page(0)
+        self.assertEqual(sorted(n for _, n in self.tool._scan_boxes({2: (100, 100)})[2]), [215, 422, 520])
+
+    def test_three_tiers_each_process_four_stacks_once(self):
+        for tier in (1, 2, 3):
+            self.configure(tier, 'fixed', 100)
+        self.run_tool(*[[(tier, n) for n in (300, 210, 400, 200)] for tier in (3, 2, 1)])
+        self.assertEqual(self.starts, [(tier, n) for tier in (1, 2, 3) for n in (400, 300, 210, 200)])
+        self.assertEqual(self.tool.opened, {1: 400, 2: 400, 3: 400})
+        self.assertEqual(self.tool.batches, 12)
 
     def test_all_mode_ignores_fixed_limit(self):
         self.configure(2, 'all', 1, 0)
@@ -285,7 +334,7 @@ class TestEquipmentBoxes(unittest.TestCase):
         self.tool.device.image = self.image
         self.icon(2, 177, 580)
         for rarity in (1, 2, 3):
-            self.assertEqual(list(self.tool._boxes_in_page(rarity, 0)), [])
+            self.assertEqual(list(self.tool._boxes_in_page(rarity)), [])
 
     def test_detail_protects_reserve_if_list_overreads(self):
         self.configure(3)
@@ -316,6 +365,36 @@ class TestEquipmentBoxes(unittest.TestCase):
         log.info.assert_called_with('[boxes_test] exited. Reason: Finish\n')
         write.assert_not_called()
         self.assertEqual(self.opened, [(2, 2)])
+
+
+class TestBoxScreenshots(unittest.TestCase):
+    def test_quantities(self):
+        self.assertEqual(box.BOX_STOCK.ocr(load_image(SAMPLES / 'stock-5.png')), 31086)
+        for digits, remaining in [(1, 3), (4, 2073), (5, 30986)]:
+            image = load_image(SAMPLES / f'remain-{digits}.png')
+            self.assertEqual(box.BOX_AMOUNT.ocr(image), 100)
+            self.assertEqual(box.BOX_REMAIN.ocr(image), remaining)
+
+    def test_real_counts_and_faction_labels(self):
+        tool = object.__new__(box.EquipmentBoxDisassemble)
+        tool.device = Mock()
+        labels = []
+        for file, tier, expected in [
+            ('counts-5', 1, [31086, 31684, 31534, 31880]),
+            ('counts-4', 1, [2173, 2181, 2199, 2267]),
+            ('counts-2', 2, [25921, 26116, 25999]),
+            ('counts-5', 2, [25928]),
+            ('counts-purple', 3, [91, 26, 103, 78]),
+        ]:
+            tool.device.image = load_image(SAMPLES / (file + '.png'))
+            boxes = sorted(tool._boxes_in_page(tier), key=lambda pair: pair[0].area[0])
+            self.assertEqual(len(boxes), len(expected), file)
+            self.assertEqual(tool._box_counts(boxes), expected)
+            if not labels:
+                labels = [label for _, label in boxes]
+            for i, (_, label) in enumerate(boxes):
+                matches = [j for j, old in enumerate(labels) if tool._same_faction(label, old)]
+                self.assertEqual(matches, [3 if len(boxes) == 1 else i], file)
 
 
 class TestBoxConfig(unittest.TestCase):

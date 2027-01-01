@@ -99,3 +99,8 @@
 - **现象**　国服单件紫装开箱后，连续点击「确定」仍停留在拆解选择页。
 - **根因**　该批精锐装备默认未选，选中后还会在材料预览前出现「精锐以上」提示。
 - **正确做法**　比较[未选](tests/storage/game_samples/t3-inspection.png)和[已选](tests/storage/game_samples/t3-selected.png)的「全部」菱形中心。仅勾空框，白色标记出现后提交。国服精锐提示的确认文字从单件的 y=488 下移到[多行](tests/storage/game_samples/t3-100-confirm.png)的 y=533，须与[材料确认](tests/storage/game_samples/t3-100-salvage.png)的 y=554 分开识别，否则会耗掉下一步的点击间隔。
+
+### 科技箱的五位数库存
+- **现象**　列表 31086 读成 1086，选择 100 后的预览余量 30986 读成 80986。
+- **根因**　列表按四位数裁切，数量页也切掉了首位左边缘。列表直接放宽又会把浅色箱体读作前导 1。
+- **正确做法**　列表按第五位的白色笔画调整左边界，预览保留完整首位。用[五位数](tests/storage/game_samples/counts-5.png)和[四位数](tests/storage/game_samples/counts-4.png)对照，单独核对[预览余量](tests/storage/game_samples/remain-5.png)。

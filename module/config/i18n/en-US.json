@@ -3169,14 +3169,14 @@
     },
     "Mode": {
       "name": "Mode",
-      "help": "Opening all boxes still respects the reserve for each faction.",
+      "help": "Start with the largest stack in this tier. Open all still respects each faction’s reserve.",
       "skip": "Skip",
       "fixed": "Open a fixed number",
       "all": "Open all"
     },
     "Amount": {
-      "name": "Boxes to open",
-      "help": "In fixed mode, this is the total limit across all four factions."
+      "name": "Boxes per faction",
+      "help": "Open this many boxes for each faction. Skip stacks with too few boxes after reserving. Setting 100 opens up to 400 boxes."
     },
     "Keep": {
       "name": "Reserve per faction",
@@ -3190,14 +3190,14 @@
     },
     "Mode": {
       "name": "Mode",
-      "help": "Opening all boxes still respects the reserve for each faction.",
+      "help": "Start with the largest stack in this tier. Open all still respects each faction’s reserve.",
       "skip": "Skip",
       "fixed": "Open a fixed number",
       "all": "Open all"
     },
     "Amount": {
-      "name": "Boxes to open",
-      "help": "In fixed mode, this is the total limit across all four factions."
+      "name": "Boxes per faction",
+      "help": "Open this many boxes for each faction. Skip stacks with too few boxes after reserving. Setting 100 opens up to 400 boxes."
     },
     "Keep": {
       "name": "Reserve per faction",
@@ -3211,14 +3211,14 @@
     },
     "Mode": {
       "name": "Mode",
-      "help": "Opening all boxes still respects the reserve for each faction.",
+      "help": "Start with the largest stack in this tier. Open all still respects each faction’s reserve.",
       "skip": "Skip",
       "fixed": "Open a fixed number",
       "all": "Open all"
     },
     "Amount": {
-      "name": "Boxes to open",
-      "help": "In fixed mode, this is the total limit across all four factions."
+      "name": "Boxes per faction",
+      "help": "Open this many boxes for each faction. Skip stacks with too few boxes after reserving. Setting 100 opens up to 400 boxes."
     },
     "Keep": {
       "name": "Reserve per faction",

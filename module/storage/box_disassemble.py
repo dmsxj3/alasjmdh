@@ -1,5 +1,7 @@
+import cv2
+
 from module.base.button import Button
-from module.base.utils import area_offset, rgb2gray
+from module.base.utils import area_offset, extract_white_letters, rgb2gray
 from module.combat.assets import GET_ITEMS_1, GET_ITEMS_2
 from module.logger import logger
 from module.ocr.ocr import Digit
@@ -10,7 +12,7 @@ from module.storage.assets import BOX_AMOUNT_CONFIRM, BOX_AMOUNT_OCR, BOX_USE, E
 from module.storage.storage import MATERIAL_SCROLL, StorageFull, StorageHandler
 
 BOX_STOCK = Digit((443, 403, 530, 434), letter=(255, 226, 59), name='BoxStock')
-BOX_REMAIN = Digit((418, 228, 481, 253), letter=(255, 226, 59), name='BoxRemain')
+BOX_REMAIN = Digit((414, 228, 481, 253), letter=(255, 226, 59), name='BoxRemain')
 BOX_AMOUNT = Digit(BOX_AMOUNT_OCR, letter=(239, 239, 239))
 BOX_CANCEL = Button(area=(), color=(), button=(405, 616, 474, 645), name='BOX_CANCEL')
 BOX_CLOSE = Button(area=(), color=(), button=(878, 185, 911, 212), name='BOX_CLOSE')
@@ -22,22 +24,32 @@ BOX_LIMIT = 100
 class EquipmentBoxDisassemble(StorageHandler):
     """Manual tool. Only disassemble the equipment offered by the box result dialog."""
 
-    def _boxes_in_page(self, rarity, keep):
+    def _boxes_in_page(self, rarity):
         template = self._storage_box_template(rarity)
         boxes = template.match_multi(rgb2gray(self.device.image), similarity=0.9)
-        # The label may be visible before the quantity clears the bottom bar.
-        boxes = [b for b in boxes if 55 <= b.area[1] and b.area[1] + 69 <= 638]
-        if not boxes:
-            return
-        boxes.sort(key=lambda b: (b.area[1] // 10, b.area[0]))
-        # Exclude the bright edge of the box to the left of the white digits.
-        areas = [area_offset((40, 43, 91, 69), b.area[:2]) for b in boxes]
+        for button in boxes:
+            x, y = button.area[:2]
+            if y < 55 or y + 99 > 638:
+                continue
+            # The name under the icon distinguishes factions even when two stacks have the same count.
+            label = self.image_crop(area_offset((-24, 75, 45, 99), (x, y)))
+            yield button, extract_white_letters(label)
+
+    @staticmethod
+    def _same_faction(label, other):
+        # Allow for small shifts of the Tech template relative to the text.
+        return cv2.matchTemplate(label, other[3:-3, 3:-3], cv2.TM_CCOEFF_NORMED).max() > 0.78
+
+    def _box_counts(self, boxes):
+        areas = []
+        for button, _ in boxes:
+            origin = button.area[:2]
+            # The bright box edge resembles a leading 1 on shorter counts.
+            fifth = area_offset((30, 49, 37, 55), origin)
+            left = 22 if self.image_color_count(fifth, color=(255, 255, 255), count=7) else 40
+            areas.append(area_offset((left, 43, 91, 69), origin))
         counts = AmountOcr(areas, threshold=96, name='BoxCounts').ocr(self.device.image)
-        if len(boxes) == 1:
-            counts = [counts]
-        for button, count in zip(boxes, counts):
-            if count > keep or not count:
-                yield button
+        return [counts] if len(areas) == 1 else counts
 
     def _box_detail(self):
         # The Use button moves to the center when Combine is unavailable.
@@ -105,55 +117,88 @@ class EquipmentBoxDisassemble(StorageHandler):
             if confirmed and self._storage_in_material() and not self.appear(EQUIP_CONFIRM_2, offset=(20, 20)):
                 return True
 
-    def _process_page(self, rarity, target, keep):
-        while target is None or self.opened[rarity] < target:
-            for button in self._boxes_in_page(rarity, keep):
-                self.ui_click(button, check_button=self._box_detail, appear_button=self._storage_in_material,
-                              skip_first_screenshot=True)
-                icon = rgb2gray(self.image_crop((373, 268, 508, 403)))
-                stock = BOX_STOCK.ocr(self.device.image)
-                if stock <= 0 or not self._storage_box_template(rarity).match(icon, similarity=0.9):
-                    logger.warning(f'Cannot verify T{rarity} box or stock')
-                    self.device.click(BOX_CLOSE)
-                    return False
-                if stock <= keep:
-                    self.ui_click(BOX_CLOSE, check_button=self._storage_in_material, appear_button=self._box_detail,
-                                  skip_first_screenshot=True)
-                    continue
-
-                amount = min(stock - keep, BOX_LIMIT)
-                if target is not None:
-                    amount = min(amount, target - self.opened[rarity])
-                logger.info(f'T{rarity} stock={stock}, opening={amount}, left={stock - amount}')
-                if not self._open_batch(stock, amount):
-                    return False
-                self.opened[rarity] += amount
-                self.batches += 1
-                logger.attr(f'T{rarity} opened', f'{self.opened[rarity]}/{target or "all"}')
-                # A depleted stack moves the following boxes. Locate them again.
-                self._wait_until_storage_stable()
-                break
-            else:
-                break
-        return True
-
-    def _scan_boxes(self, tasks):
-        # Start at the T1 end. Process all selected tiers in one pass.
-        self._wait_until_storage_stable()
+    def _material_pages(self):
         if MATERIAL_SCROLL.appear(main=self) and MATERIAL_SCROLL.set_bottom(main=self):
             self._wait_until_storage_stable()
         while 1:
-            for rarity, (target, keep) in tasks.items():
-                if not self._process_page(rarity, target, keep):
+            yield
+            if not MATERIAL_SCROLL.appear(main=self) or MATERIAL_SCROLL.at_top(main=self):
+                return
+            # Overlap enough to see both the icon and the name on a page boundary.
+            MATERIAL_SCROLL.prev_page(main=self, page=0.6)
+            self._wait_until_storage_stable()
+
+    def _scan_boxes(self, tasks):
+        stacks = {tier: [] for tier in tasks}
+        self._wait_until_storage_stable()
+        for _ in self._material_pages():
+            for tier, seen in stacks.items():
+                if len(seen) >= 4:
+                    continue
+                boxes = [(b, label) for b, label in self._boxes_in_page(tier)
+                         if not any(self._same_faction(label, old) for old, _ in seen)]
+                if not boxes:
+                    continue
+                for (_, label), count in zip(boxes, self._box_counts(boxes)):
+                    if count > 0:
+                        seen.append((label, count))
+                        if len(seen) == 4:
+                            break
+            if all(len(seen) == 4 for seen in stacks.values()):
+                break
+        return stacks
+
+    def _find_box(self, tier, label):
+        # A consumed stack can move every subsequent box. Never reuse coordinates across openings.
+        for button, current in self._boxes_in_page(tier):
+            if self._same_faction(current, label):
+                return button
+        for _ in self._material_pages():
+            for button, current in self._boxes_in_page(tier):
+                if self._same_faction(current, label):
+                    return button
+
+    def _process_stack(self, tier, label, stock, amount):
+        remaining = amount
+        while remaining:
+            button = self._find_box(tier, label)
+            if not button:
+                logger.warning(f'T{tier} box no longer visible, skipping remaining {remaining}')
+                return
+            self.ui_click(button, check_button=self._box_detail, appear_button=self._storage_in_material,
+                          skip_first_screenshot=True)
+            icon = rgb2gray(self.image_crop((373, 268, 508, 403)))
+            actual = BOX_STOCK.ocr(self.device.image)
+            if actual != stock or not self._storage_box_template(tier).match(icon, similarity=0.9):
+                logger.warning(f'T{tier} box mismatch: expected stock={stock}, actual={actual}')
+                self.ui_click(BOX_CLOSE, check_button=self._storage_in_material, appear_button=self._box_detail,
+                              skip_first_screenshot=True)
+                return
+            batch = min(remaining, BOX_LIMIT)
+            logger.info(f'T{tier} stock={stock}, opening={batch}, left={stock - batch}')
+            if not self._open_batch(stock, batch):
+                return False
+            self.opened[tier] += batch
+            self.batches += 1
+            remaining -= batch
+            stock -= batch
+            logger.attr(f'T{tier} stack opened', f'{amount - remaining}/{amount}')
+            self._wait_until_storage_stable()
+        return True
+
+    def _process_boxes(self, tasks):
+        for tier, stacks in self._scan_boxes(tasks).items():
+            target, keep = tasks[tier]
+            stacks.sort(key=lambda item: item[1], reverse=True)
+            logger.attr(f'T{tier} stacks', [stock for _, stock in stacks])
+            for label, stock in stacks:
+                amount = stock - keep if target is None else target
+                if amount <= 0 or stock - keep < amount:
+                    logger.info(f'Skip T{tier} stock={stock}, keep={keep}, target={target or "all"}')
+                    continue
+                if self._process_stack(tier, label, stock, amount) is False:
                     logger.warning('Stopped before confirming this batch')
                     return
-            if all(self.opened[tier] == target for tier, (target, _) in tasks.items()):
-                return
-            if not MATERIAL_SCROLL.appear(main=self) or MATERIAL_SCROLL.at_top(main=self):
-                logger.info('No more boxes above reserve')
-                return
-            MATERIAL_SCROLL.prev_page(main=self)
-            self._wait_until_storage_stable()
 
     def run(self):
         logger.hr('Equipment box disassembly', level=1)
@@ -170,7 +215,7 @@ class EquipmentBoxDisassemble(StorageHandler):
                 logger.warning(f'Invalid T{rarity} settings: mode={mode}, amount={target}, keep={keep}')
                 return
             tasks[rarity] = (target, keep)
-            logger.info(f'T{rarity} target={target or "all"}, keep per faction={keep}')
+            logger.info(f'T{rarity} target per faction={target or "all"}, keep per faction={keep}')
         if not tasks:
             logger.info('No box tiers selected')
             return
@@ -180,12 +225,11 @@ class EquipmentBoxDisassemble(StorageHandler):
         self.opened = dict.fromkeys(tasks, 0)
         self.batches = 0
         try:
-            self._scan_boxes(tasks)
+            self._process_boxes(tasks)
         except StorageFull:
             logger.warning('Storage full, leaving existing equipment untouched')
         logger.hr('Equipment box summary', level=2)
         for rarity, count in self.opened.items():
-            target, _ = tasks[rarity]
-            logger.attr(f'T{rarity} opened', f'{count}/{target or "all"}')
+            logger.attr(f'T{rarity} opened', count)
         logger.attr('Total opened', sum(self.opened.values()))
         logger.attr('Completed batches', self.batches)
